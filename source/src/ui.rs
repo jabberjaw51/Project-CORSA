@@ -282,6 +282,8 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/custom/cars") => api_custom_cars(sh, &body),
         ("POST", "/api/custom/reset") => api_custom_reset(&body),
         ("POST", "/api/custom/ai") => api_custom_ai(&body),
+        ("POST", "/api/custom/name") => api_custom_name(sh, &body),
+        ("POST", "/api/custom/logo") => api_custom_logo(sh, &body),
         ("POST", "/api/custom/auto-adapt") => api_custom_auto_adapt(sh, &body),
         ("POST", "/api/career/reset") => api_career_reset(sh),
         ("GET", "/api/car/skins") => api_car_skins(sh, &req.query),
@@ -397,6 +399,64 @@ fn api_pick_avatar() -> Result<Value> {
     }
 }
 
+const LOGO_TYPES: [(&str, &str); 5] = [("png", "image/png"), ("svg", "image/svg+xml"), ("webp", "image/webp"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg")];
+
+/// Removes only the player's own logo; the shipped one is never touched.
+fn remove_custom_logo(series: &str) {
+    for (ext, _) in LOGO_TYPES {
+        let _ = std::fs::remove_file(play::exe_dir().join("logos").join(format!("custom_{series}.{ext}")));
+    }
+}
+
+/// A series id from the request, checked against the real list (it ends up in a file name).
+fn known_series(_sh: &Arc<Shared>, body: &Value) -> Result<String> {
+    let sid = body["series"].as_str().ok_or_else(|| anyhow!("no series given"))?;
+    play::load_data()?.series(sid)?;
+    Ok(sid.to_string())
+}
+
+fn api_custom_name(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
+    let sid = known_series(sh, body)?;
+    let name = body["name"].as_str().unwrap_or("").trim().to_string();
+    if name.chars().count() > 40 {
+        bail!("use at most 40 characters");
+    }
+    let mut c = custom::load();
+    c.series.entry(sid).or_default().name = (!name.is_empty()).then_some(name);
+    custom::save(&c)?;
+    Ok(json!({ "ok": true }))
+}
+
+fn api_custom_logo(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
+    let sid = known_series(sh, body)?;
+    if body["remove"].as_bool() == Some(true) {
+        remove_custom_logo(&sid);
+        return Ok(json!({ "changed": true }));
+    }
+    #[cfg(windows)]
+    {
+        let picked = rfd::FileDialog::new().set_title("Choose the series logo").add_filter("Pictures", &["png", "svg", "webp", "jpg", "jpeg"]).pick_file();
+        let Some(file) = picked else { return Ok(json!({ "changed": false })) };
+        let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !LOGO_TYPES.iter().any(|(e, _)| *e == ext) {
+            bail!("choose a PNG, SVG, WebP or JPG picture");
+        }
+        if std::fs::metadata(&file)?.len() > 5 * 1024 * 1024 {
+            bail!("that picture is over 5 MB - choose a smaller one");
+        }
+        let bytes = std::fs::read(&file)?;
+        let dir = play::exe_dir().join("logos");
+        std::fs::create_dir_all(&dir)?;
+        remove_custom_logo(&sid);
+        std::fs::write(dir.join(format!("custom_{sid}.{ext}")), bytes)?;
+        Ok(json!({ "changed": true }))
+    }
+    #[cfg(not(windows))]
+    {
+        bail!("choosing a picture is only available on Windows")
+    }
+}
+
 /// Series logos are plain files in a `logos` folder next to the exe: <series id>.png/.jpg/.webp/.svg
 fn logo(path: &str) -> Resp {
     let id = path.trim_start_matches("/logo/");
@@ -404,7 +464,9 @@ fn logo(path: &str) -> Resp {
         return Resp::err(404, "bad path");
     }
     let dir = play::exe_dir().join("logos");
-    for (ext, ctype) in [("png", "image/png"), ("svg", "image/svg+xml"), ("webp", "image/webp"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg")] {
+    // The player's own logo (custom_<id>) wins over the one shipped with the app.
+    let custom = format!("custom_{id}");
+    for (id, (ext, ctype)) in [custom.as_str(), id].into_iter().flat_map(|i| LOGO_TYPES.map(|t| (i, t))) {
         if let Ok(bytes) = std::fs::read(dir.join(format!("{id}.{ext}"))) {
             return Resp { status: 200, ctype, body: bytes };
         }
@@ -1234,7 +1296,9 @@ fn api_custom_cars(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
 fn api_custom_reset(body: &Value) -> Result<Value> {
     let sid = body["series"].as_str().ok_or_else(|| anyhow!("missing series"))?;
     let mut c = custom::load();
-    c.series.remove(sid);
+    if c.series.remove(sid).is_some() {
+        remove_custom_logo(sid);
+    }
     custom::save(&c)?;
     Ok(json!({"ok": true}))
 }

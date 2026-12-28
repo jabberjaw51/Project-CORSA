@@ -12,6 +12,9 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SeriesCustom {
+    /// The player's own name for the series.
+    #[serde(default)]
+    pub name: Option<String>,
     /// Replaces the whole calendar of the series.
     #[serde(default)]
     pub calendar: Option<Vec<EventDef>>,
@@ -55,6 +58,9 @@ pub fn apply(data: &mut CareerData, c: &Custom) {
     }
     for (sid, sc) in &c.series {
         let Some(series) = data.series.iter_mut().find(|s| s.id == *sid) else { continue };
+        if let Some(name) = sc.name.as_ref().filter(|n| !n.trim().is_empty()) {
+            series.name = name.clone();
+        }
         if let Some(cal) = &sc.calendar {
             if !cal.is_empty() {
                 series.calendar = cal.clone();

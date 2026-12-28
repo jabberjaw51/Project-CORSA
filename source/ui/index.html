@@ -790,7 +790,11 @@ const I18N = {
     opponents_sub: "Make the AI stronger or weaker in <b>every</b> series at once. Each series also has its own slider in the series editor.",
     content_h: "Content",
     content_sub: "Other people do not have the same tracks and cars. Choose what each series uses from what is installed on <b>this</b> computer.",
-    customize_series_btn: "Customize series (tracks & cars)",
+    customize_series_btn: "Customize series (name, logo, tracks & cars)",
+    brand_h: "Series name and logo",
+    brand_name_ph: "Series name (leave empty for the original)",
+    brand_logo_btn: "Choose logo…",
+    brand_logo_reset: "Original logo",
     check_content_btn: "Check content",
     troubleshooting_h: "Troubleshooting",
     troubleshooting_sub: "Finished a race but it was not recorded (an error, or the game crashed at the end)? Score the last result file now.",
@@ -1287,7 +1291,11 @@ const I18N = {
     opponents_sub: "Deixe a IA mais forte ou mais fraca em <b>todas</b> as categorias de uma vez. Cada categoria também tem seu próprio controle no editor.",
     content_h: "Conteúdo",
     content_sub: "Cada jogador tem pistas e carros diferentes. Escolha o que cada categoria usa a partir do que está instalado <b>neste</b> computador.",
-    customize_series_btn: "Personalizar categorias (pistas e carros)",
+    customize_series_btn: "Personalizar categorias (nome, logo, pistas e carros)",
+    brand_h: "Nome e logo da categoria",
+    brand_name_ph: "Nome da categoria (vazio volta ao original)",
+    brand_logo_btn: "Escolher logo…",
+    brand_logo_reset: "Logo original",
     check_content_btn: "Verificar conteúdo",
     troubleshooting_h: "Solução de problemas",
     troubleshooting_sub: "Terminou uma corrida mas ela não foi registrada (erro ou o jogo fechou no final)? Pontue o último arquivo de resultado agora.",
@@ -1730,7 +1738,7 @@ function hubTiles(c) {
   const h = c.hall;
   const tr = (e) => (e ? `/img/track/${encodeURIComponent(e.track)}/${encodeURIComponent(e.layout || "-")}/preview?t=${T}` : "");
   const shorts = S.map.flatMap((p) => p.series.map((x) => ({ x, color: PATH_COLOR[p.path] || "#fff" }))).slice(0, 15);
-  const collage = '<div class="collage">' + shorts.map(({ x, color }) => `<span class="ct ${x.status === "locked" ? "lk" : ""}" style="--pc:${color}"><i class="fbk">${esc(x.short)}</i><img src="/logo/${encodeURIComponent(x.id)}?t=${T}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></span>`).join("") + "</div>";
+  const collage = '<div class="collage">' + shorts.map(({ x, color }) => `<span class="ct ${x.status === "locked" ? "lk" : ""}" style="--pc:${color}"><i class="fbk">${esc(x.short)}</i><img src="/logo/${encodeURIComponent(x.id)}?t=${T}&v=${logoVer}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></span>`).join("") + "</div>";
   const tiles = [];
   if (c.closed) tiles.push({ key: "offers", title: t("season_complete"), wide: true, gold: true, label: t("offers_waiting", { n: c.offers.length }), right: t("choose_next_step") });
   tiles.push(
@@ -1888,7 +1896,7 @@ function tile(s, color, extra) {
   const cls = ["t2", s.status, extra || ""].join(" ");
   return `<button class="${cls}" data-sid="${esc(s.id)}" style="--pc:${color}" title="${esc(s.name)}">
     ${s.status === "current" ? `<span class="here">${esc(t("you_are_here"))}</span>` : ""}${extra && extra.includes("on") && s.status === "start" ? `<span class="pick">${esc(t("selected_badge"))}</span>` : ""}${s.visited ? '<span class="vis">✓</span>' : ""}
-    <div class="lg"><span class="fb">${esc(s.short)}</span><img src="/logo/${encodeURIComponent(s.id)}?t=${T}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></div>
+    <div class="lg"><span class="fb">${esc(s.short)}</span><img src="/logo/${encodeURIComponent(s.id)}?t=${T}&v=${logoVer}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></div>
     <div class="nm">${esc(s.name)}</div></button>`;
 }
 
@@ -2070,7 +2078,7 @@ function pmCard(s, color, c) {
   if (s.status === "current") { const me = c.standings[0].rows.find((r) => r.me); badge = me ? `P${me.pos} · ${me.points} pts` : ""; }
   else if (hist.length) badge = hist.some((h) => h.champion) ? t("champion_star") : t("best_pos", { pos: Math.min(...hist.map((h) => h.champ_pos)) });
   return `<div class="pc ${s.status}" id="pc-${esc(s.id)}" style="--pc:${color}" title="${esc(s.name)}">
-    <div class="pc-art"><span class="fb">${esc(s.short)}</span><img src="/logo/${encodeURIComponent(s.id)}?t=${T}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></div>
+    <div class="pc-art"><span class="fb">${esc(s.short)}</span><img src="/logo/${encodeURIComponent(s.id)}?t=${T}&v=${logoVer}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></div>
     <div class="pc-name">${esc(s.name)}</div>
     ${s.status === "locked" ? `<div class="lockb">${LOCK}</div>` : ""}${s.status === "current" ? `<div class="here2">${esc(t("you_are_here"))}</div>` : ""}${badge ? `<div class="pc-badge">${esc(badge)}</div>` : ""}${s.visited ? '<span class="vis">✓</span>' : ""}</div>`;
 }
@@ -2673,6 +2681,7 @@ async function edSave(sid, cal) {
 function seriesProblems(s) {
   return s.calendar.filter((e) => e.missing).length + s.classes.reduce((n, c) => n + c.cars.filter((x) => x.missing).length, 0);
 }
+let logoVer = 0; // bumped after a logo change, so the old picture is not reused from cache
 function editorScreen() {
   if (!editorData) return `<div class="center"><p class="dim">${esc(t("loading"))}</p></div>`;
   const all = editorData.series, sel = all.find((s) => s.id === edSel) || all[0];
@@ -2706,6 +2715,12 @@ function editorScreen() {
     <div class="ed-main">
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><h1 style="font-size:28px">${esc(sel.name)}</h1>${sel.customized ? `<span class="badge next">${esc(t("customized_badge"))}</span>` : ""}<span class="sp" style="flex:1"></span>${sel.customized ? `<button class="btn ghost" data-ed="reset">${esc(t("reset_default"))}</button>` : ""}</div>
       <div class="sub" style="margin:4px 0 14px">${sel.locked ? esc(t("rounds_locked_note", { n: sel.locked })) : ""}${t("choices_saved_note")}</div>
+      <div class="card" style="margin-bottom:18px"><h3>${esc(t("brand_h"))}</h3>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <img src="/logo/${encodeURIComponent(sel.id)}?t=${T}&v=${logoVer}" style="height:48px;max-width:120px;object-fit:contain" ${hide}>
+          <input id="ed-name" data-sid="${esc(sel.id)}" maxlength="40" value="${esc(sel.name)}" placeholder="${esc(t("brand_name_ph"))}" style="flex:1;min-width:220px">
+          <button class="btn ghost" data-ed="logo">${esc(t("brand_logo_btn"))}</button>
+          <button class="back" data-ed="logoreset">${esc(t("brand_logo_reset"))}</button></div></div>
       <div class="card"><h3>${esc(t("calendar_rounds_h", { n: sel.calendar.length }))}</h3>${rows}<div style="margin-top:12px"><button class="btn ghost" data-ed="add">${esc(t("add_round"))}</button></div></div>
       ${aiCard}${classes}</div></div>`;
 }
@@ -2725,7 +2740,9 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", async (e) => {
   const r = e.target;
   if (!r) return;
-  if (r.id === "ai-range" && editorData) {
+  if (r.id === "ed-name" && editorData) {
+    try { await post("/api/custom/name", { series: r.dataset.sid, name: r.value }); await edReload(); } catch (x) { alert(x.message); }
+  } else if (r.id === "ai-range" && editorData) {
     try { await post("/api/custom/ai", { series: r.dataset.sid, adjust: +r.value }); await edReload(); } catch (x) { alert(x.message); }
   } else if (r.id === "ai-global") {
     $("#ai-global-val").textContent = fmtAdj(+r.value);
@@ -2751,6 +2768,11 @@ async function edDo(action, el) {
   const i = +el.dataset.i;
   try {
     if (action === "sel") { edSel = el.dataset.id; return render(); }
+    if (action === "logo" || action === "logoreset") {
+      const r = await post("/api/custom/logo", { series: sel.id, remove: action === "logoreset" });
+      if (r.changed) { logoVer++; await edReload(); }
+      return;
+    }
     if (action === "up") [cal[i - 1], cal[i]] = [cal[i], cal[i - 1]];
     else if (action === "down") [cal[i + 1], cal[i]] = [cal[i], cal[i + 1]];
     else if (action === "del") cal.splice(i, 1);
