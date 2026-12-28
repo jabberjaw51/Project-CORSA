@@ -13,6 +13,7 @@ mod ui;
 mod weather;
 mod results;
 mod shell;
+mod steam;
 mod weekend;
 
 use anyhow::{anyhow, bail, Context, Result};

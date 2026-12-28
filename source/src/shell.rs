@@ -76,6 +76,7 @@ mod win {
             return Ok(());
         }
         let url = serve()?;
+        crate::steam::start(); // so it is already open by the time the player presses Start
         let events = EventLoopBuilder::<ShellEvent>::with_user_event().build();
         let ipc_proxy = events.create_proxy();
         *PROXY.lock().unwrap() = Some(events.create_proxy());

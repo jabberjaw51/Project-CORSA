@@ -49,6 +49,8 @@ pub fn launch(via: &Via, ac_root: &Path, race_ini: &str) -> Result<Option<std::p
             if !exe.exists() {
                 bail!("{} not found", exe.display());
             }
+            // Without Steam the game comes up as the plain version.
+            crate::steam::ensure_ready()?;
             let child = Command::new(&exe).current_dir(ac_root).spawn()?;
             Ok(Some(child))
         }

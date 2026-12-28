@@ -975,6 +975,10 @@ fn run_weekend(sh: &Arc<Shared>, opts: &PlayOpts) -> Result<Value> {
     play::backup_race_ini(&paths.docs);
     launch::write_race_ini(&paths.docs, &plan.ini.render())?;
     let started = SystemTime::now();
+    if !crate::steam::ready() {
+        set_msg(sh, "Starting Steam... sign in if it asks.");
+        crate::steam::ensure_ready()?;
+    }
     set_msg(sh, "Assetto Corsa is starting. Drive the weekend, let the race finish, then leave through the results screen.");
     if let Some(mut child) = launch::launch(&launch::Via::Acs, &paths.ac, &plan.ini.render())? {
         crate::shell::set_racing(true);
