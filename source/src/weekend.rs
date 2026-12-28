@@ -114,8 +114,8 @@ pub fn build_race_ini(template: &Ini, spec: &WeekendSpec) -> Ini {
                 ("BALLAST", ai.ballast.to_string()),
                 ("RESTRICTOR", "0".into()),
                 ("DRIVER_NAME", ai.name.clone()),
-                ("NATIONALITY", "Italy".into()),
-                ("NATION_CODE", "ITA".into()),
+                ("NATIONALITY", home_country(&ai.name).0.into()),
+                ("NATION_CODE", home_country(&ai.name).1.into()),
                 ("AI_LEVEL", ai.level.to_string()),
                 ("AI_AGGRESSION", spec.ai_aggression.to_string()),
             ],
@@ -282,7 +282,7 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
     );
     for (i, ai) in ai_list.iter().enumerate() {
         let nat = if ai.nationality.trim().is_empty() {
-            "Italy".to_string()
+            home_country(&ai.name).0.to_string()
         } else {
             ai.nationality.trim().to_string()
         };
@@ -407,6 +407,25 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
         }
     }
     ini
+}
+
+/// (country, AC flag code) for each surname the career hands out, so a driver keeps
+/// the same flag every weekend and season. Other names get one picked from the name.
+const HOMES: [(&str, &str, &str); 20] = [
+    ("Almeida", "Brazil", "BRA"), ("Bertrand", "France", "FRA"), ("Costa", "Portugal", "PRT"),
+    ("Dubois", "Belgium", "BEL"), ("Eriksen", "Denmark", "DNK"), ("Fontana", "Switzerland", "CHE"),
+    ("Garcia", "Spain", "ESP"), ("Hartmann", "Germany", "DEU"), ("Ito", "Japan", "JPN"),
+    ("Jansen", "Netherlands", "NLD"), ("Keller", "Austria", "AUT"), ("Lombardi", "Italy", "ITA"),
+    ("Moreau", "France", "FRA"), ("Novak", "Czech Republic", "CZE"), ("Ortega", "Mexico", "MEX"),
+    ("Petrov", "Bulgaria", "BGR"), ("Quinn", "Ireland", "IRL"), ("Rossi", "Italy", "ITA"),
+    ("Silva", "Brazil", "BRA"), ("Tanaka", "Japan", "JPN"),
+];
+
+fn home_country(name: &str) -> (&'static str, &'static str) {
+    let last = name.split_whitespace().last().unwrap_or("");
+    let found = HOMES.iter().find(|h| h.0 == last);
+    let h = found.unwrap_or_else(|| &HOMES[(crate::career::hash(name) % HOMES.len() as u64) as usize]);
+    (h.1, h.2)
 }
 
 #[cfg(test)]
@@ -539,5 +558,16 @@ mod tests {
         assert_eq!(t.get("RACE", "CARS"), Some("3"));
         assert_eq!(t.get("SESSION_0", "TYPE"), Some("1"));
         assert_eq!(t.get("SESSION_0", "SPAWN_SET"), Some("PIT"));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn career_drivers_get_their_own_flags() {
+    assert_eq!(home_country("Lucas Silva"), ("Brazil", "BRA"));
+    assert_eq!(home_country("Kai Keller"), ("Austria", "AUT"));
+    // the flag code worked out from the country name must match the table
+    for (_, country, code) in HOMES {
+        assert_eq!(crate::catalog::iso_nation_code(country), code, "{country}");
     }
 }
