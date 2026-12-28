@@ -1329,6 +1329,7 @@ const I18N = {
     qr_start_btn: "Start session",
     qr_running_title: "Session in progress",
     qr_running_sub: "Assetto Corsa is running. Close the game whenever you finish driving to return to Project CORSA.",
+    msg_starting_steam: "Starting Steam… sign in if it asks.",
     qr_solo_note: "Solo session — no AI opponents on track.",
     qr_pick_car_first: "Choose a car and track first.",
     qr_start_pos_lbl: "Starting grid position",
@@ -1972,6 +1973,7 @@ const I18N = {
     qr_start_btn: "Iniciar sessão",
     qr_running_title: "Sessão em andamento",
     qr_running_sub: "O Assetto Corsa está aberto. Quando terminar de pilotar e fechar o jogo, você volta direto para o Project CORSA.",
+    msg_starting_steam: "Abrindo a Steam… faça login se ela pedir.",
     qr_solo_note: "Sessão solo — sem adversários na pista.",
     qr_pick_car_first: "Escolha um carro e uma pista primeiro.",
     qr_start_pos_lbl: "Posição de largada",
@@ -2240,6 +2242,7 @@ function tPlayMsg(m) {
   if (m === "Preparing the weekend...") return t("msg_preparing");
   if (m === "Reading the results...") return t("msg_reading");
   if (m === "Weekend complete") return t("msg_complete");
+  if (m && m.startsWith("Starting Steam")) return t("msg_starting_steam");
   if (m && m.startsWith("Assetto Corsa is starting.")) return t("msg_starting");
   return m;
 }
@@ -2962,7 +2965,8 @@ async function pollPlay() {
     try { st = await api("/api/play/status"); } catch (e) { await new Promise((r) => setTimeout(r, 1500)); continue; }
     if (st.state === "running") {
       if (st.quick) {
-        overlay(`<div class="spin"></div><h2>${esc(t("qr_running_title"))}</h2><p class="dim">${esc(t("qr_running_sub"))}</p>`);
+        const isSteam = st.message && st.message.startsWith("Starting Steam");
+        overlay(`<div class="spin"></div><h2>${esc(t("qr_running_title"))}</h2><p class="dim">${esc(isSteam ? tPlayMsg(st.message) : t("qr_running_sub"))}</p>`);
       } else {
         overlay(`<div class="spin"></div><h2>${esc(t("weekend_in_progress"))}</h2><p class="dim">${esc(tPlayMsg(st.message))}</p><p class="sub">${esc(t("keep_window_open"))}</p>`);
       }
