@@ -1,0 +1,1835 @@
+//! Native Assetto Corsa `.kn5` binary parser + CSP `ext_config.ini` assembler for the 3D Showroom.
+//!
+//! Reads the car's primary LOD `.kn5`, applies skin texture overrides from `skins/<skin>/`,
+//! and honors CSP `extension/ext_config.ini` + `skins/<skin>/ext_config.ini` rules:
+//! - `[MODEL_REPLACEMENT_...]` (`FILE`, `SKINS`, `HIDE`, `INSERT`, `INSERT_IN`/`INSERT_AFTER`, `OFFSET`, `ROTATION`, `SCALE`)
+//! - `[MESH_ADJUSTMENT_...]` (`MESHES`, `IS_RENDERABLE = 0`)
+//! - `[SHADER_REPLACEMENT_...]` (`MATERIALS`, `RESOURCE_n` / `RESOURCE_FILE_n`, `PROP_n`)
+//!
+//! Packs the resolved geometry into a compact binary payload (`[u32 json_len][json][pad][verts+indices]`)
+//! and returns the referenced texture blobs for instant in-memory serving over `/api/car/tex`.
+
+use anyhow::{anyhow, bail, Result};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+// ------------------------------------------------------------------ binary reader
+
+struct Reader<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, pos: 0 }
+    }
+
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        let end = self.pos.checked_add(n).ok_or_else(|| anyhow!("kn5 offset overflow"))?;
+        if end > self.data.len() {
+            bail!("unexpected EOF in kn5 at {} (need {} bytes, len {})", self.pos, n, self.data.len());
+        }
+        let slice = &self.data[self.pos..end];
+        self.pos = end;
+        Ok(slice)
+    }
+
+    fn u8(&mut self) -> Result<u8> {
+        Ok(self.take(1)?[0])
+    }
+
+    fn i32(&mut self) -> Result<i32> {
+        let b = self.take(4)?;
+        Ok(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn u32(&mut self) -> Result<u32> {
+        let b = self.take(4)?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn f32(&mut self) -> Result<f32> {
+        let b = self.take(4)?;
+        Ok(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn string(&mut self) -> Result<String> {
+        let len = self.i32()?;
+        if len < 0 || len > 4096 {
+            bail!("invalid kn5 string length {len}");
+        }
+        let b = self.take(len as usize)?;
+        Ok(String::from_utf8_lossy(b).into_owned())
+    }
+
+    fn mat4(&mut self) -> Result<[f32; 16]> {
+        let mut m = [0.0f32; 16];
+        for v in &mut m {
+            *v = self.f32()?;
+        }
+        Ok(m)
+    }
+}
+
+// ------------------------------------------------------------------ KN5 AST
+
+#[derive(Debug, Clone)]
+pub struct Kn5Material {
+    pub name: String,
+    pub shader: String,
+    pub blend_mode: u8,
+    pub alpha_tested: bool,
+    pub ambient: f32,
+    pub diffuse: f32,
+    pub specular: f32,
+    pub spec_exp: f32,
+    pub emissive: [f32; 3],
+    pub fresnel_max: f32,
+    pub fresnel_c: f32,
+    pub fresnel_exp: f32,
+    pub colored_refl: f32,
+    pub extra_sharp_refl: f32,
+    pub reflection_mode: u8, // AC isAdditive: 0=normal, 1=additive refl, 2=colored metallic refl
+    pub uv_mult: f32,        // AC diffuseMult on ksPerPixelNM_UVMult (UV repeat, NOT brightness!)
+    pub brightness_adj: f32, // CSP Material_CarPaint BrightnessAdjustment
+    pub sun_spec: f32,
+    pub sun_spec_exp: f32,
+    pub force_transparent: Option<bool>,
+    pub alpha_ref: f32,
+    pub use_detail: f32,
+    pub detail_uv_mult: f32,
+    pub diffuse_tex: Option<String>,
+    pub detail_tex: Option<String>,
+    pub maps_tex: Option<String>,
+    pub normal_tex: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Kn5Mesh {
+    pub name: String,
+    pub active: bool,
+    pub is_visible: bool,
+    pub is_transparent: bool,
+    pub is_renderable: bool,
+    pub material_id: usize,
+    /// Interleaved [x, y, z, nx, ny, nz, u, v] per vertex.
+    pub verts: Vec<[f32; 8]>,
+    pub indices: Vec<u16>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Kn5NodeKind {
+    Dummy([f32; 16]),
+    Mesh(Kn5Mesh),
+}
+
+#[derive(Debug, Clone)]
+pub struct Kn5Node {
+    pub name: String,
+    pub active: bool,
+    pub kind: Kn5NodeKind,
+    pub children: Vec<Kn5Node>,
+}
+
+pub struct Kn5File {
+    #[allow(dead_code)]
+    pub version: i32,
+    pub textures: HashMap<String, Vec<u8>>, // lowercase filename -> bytes
+    pub materials: Vec<Kn5Material>,
+    pub root: Kn5Node,
+}
+
+pub fn parse_kn5(data: &[u8]) -> Result<Kn5File> {
+    if data.len() < 14 || &data[..6] != b"sc6969" {
+        bail!("unsupported or encrypted kn5 file");
+    }
+    let mut r = Reader::new(data);
+    r.take(6)?;
+    let version = r.i32()?;
+    if !(2..=8).contains(&version) {
+        bail!("unsupported kn5 version {version}");
+    }
+    if version >= 6 {
+        let _extra = r.i32()?;
+    }
+
+    // Textures
+    let tex_count = r.i32()?;
+    if tex_count < 0 || tex_count > 10_000 {
+        bail!("invalid texture count {tex_count}");
+    }
+    let mut textures = HashMap::with_capacity(tex_count as usize);
+    for _ in 0..tex_count {
+        let active = r.i32()?;
+        let name = r.string()?;
+        if active > 0 {
+            let sz = r.u32()? as usize;
+            if sz > 128 * 1024 * 1024 {
+                bail!("texture '{name}' too large ({sz} bytes)");
+            }
+            let bytes = r.take(sz)?.to_vec();
+            textures.insert(name.to_ascii_lowercase(), bytes);
+        }
+    }
+
+    // Materials
+    let mat_count = r.i32()?;
+    if mat_count < 0 || mat_count > 10_000 {
+        bail!("invalid material count {mat_count}");
+    }
+    let mut materials = Vec::with_capacity(mat_count as usize);
+    for _ in 0..mat_count {
+        let name = r.string()?;
+        let shader = r.string()?;
+        let blend_mode = r.u8()?;
+        let alpha_tested = r.u8()? != 0;
+        if version >= 5 {
+            let _depth_mode = r.i32()?;
+        }
+        let prop_count = r.i32()?;
+        if prop_count < 0 || prop_count > 1000 {
+            bail!("invalid material property count {prop_count}");
+        }
+        let mut ambient = 0.4f32;
+        let mut diffuse = 0.5f32;
+        let mut specular = 0.3f32;
+        let mut spec_exp = 30.0f32;
+        let mut emissive = [0.0f32; 3];
+        let mut fresnel_max = 0.4f32;
+        let mut fresnel_c = 0.04f32;
+        let mut fresnel_exp = 5.0f32;
+        let mut colored_refl = 0.0f32;
+        let mut extra_sharp_refl = 0.0f32;
+        let mut reflection_mode = 0u8;
+        let mut uv_mult = 1.0f32;
+        let mut brightness_adj = 1.0f32;
+        let mut sun_spec = 0.0f32;
+        let mut sun_spec_exp = 60.0f32;
+        let mut alpha_ref = 0.5f32;
+        let mut use_detail = 0.0f32;
+        let mut detail_uv_mult = 1.0f32;
+        for _ in 0..prop_count {
+            let pname = r.string()?;
+            let v1 = r.f32()?;
+            let _v2 = [r.f32()?, r.f32()?];
+            let v3 = [r.f32()?, r.f32()?, r.f32()?];
+            let _v4 = [r.f32()?, r.f32()?, r.f32()?, r.f32()?];
+            match pname.as_str() {
+                "ksAmbient" => ambient = v1,
+                "ksDiffuse" => diffuse = v1,
+                "ksSpecular" => specular = v1,
+                "ksSpecularEXP" => spec_exp = v1,
+                "ksEmissive" => emissive = v3,
+                "fresnelMaxLevel" => fresnel_max = v1,
+                "fresnelC" => fresnel_c = v1,
+                "fresnelEXP" => fresnel_exp = v1,
+                "extColoredReflection" | "extColoredBaseReflection" => colored_refl = v1,
+                "extExtraSharpLocalReflections" => extra_sharp_refl = v1,
+                "isAdditive" => reflection_mode = v1.round().clamp(0.0, 2.0) as u8,
+                "diffuseMult" => uv_mult = if v1.abs() > 0.001 { v1 } else { 1.0 },
+                "brightnessAdjustment" => brightness_adj = v1.clamp(0.15, 2.0),
+                "sunSpecular" => sun_spec = v1,
+                "sunSpecularEXP" => sun_spec_exp = v1,
+                "ksAlphaRef" => alpha_ref = v1,
+                "useDetail" => use_detail = v1,
+                "detailUVMultiplier" => detail_uv_mult = v1,
+                _ => {}
+            }
+        }
+        let tex_map_count = r.i32()?;
+        if tex_map_count < 0 || tex_map_count > 256 {
+            bail!("invalid texture map count {tex_map_count}");
+        }
+        let mut diffuse_tex: Option<String> = None;
+        let mut detail_tex: Option<String> = None;
+        let mut maps_tex: Option<String> = None;
+        let mut normal_tex: Option<String> = None;
+        let mut first_tex: Option<String> = None;
+        for _ in 0..tex_map_count {
+            let slot_name = r.string()?;
+            let _slot = r.i32()?;
+            let tex_name = r.string()?;
+            if tex_name.is_empty() {
+                continue;
+            }
+            if first_tex.is_none() {
+                first_tex = Some(tex_name.clone());
+            }
+            if slot_name.eq_ignore_ascii_case("txDiffuse") {
+                diffuse_tex = Some(tex_name);
+            } else if slot_name.eq_ignore_ascii_case("txDetail") {
+                detail_tex = Some(tex_name);
+            } else if slot_name.eq_ignore_ascii_case("txMaps") {
+                maps_tex = Some(tex_name);
+            } else if slot_name.eq_ignore_ascii_case("txNormal") {
+                normal_tex = Some(tex_name);
+            }
+        }
+        if diffuse_tex.is_none() {
+            diffuse_tex = first_tex;
+        }
+        materials.push(Kn5Material {
+            name,
+            shader,
+            blend_mode,
+            alpha_tested,
+            ambient,
+            diffuse,
+            specular,
+            spec_exp,
+            emissive,
+            fresnel_max,
+            fresnel_c,
+            fresnel_exp,
+            colored_refl,
+            extra_sharp_refl,
+            reflection_mode,
+            uv_mult,
+            brightness_adj,
+            sun_spec,
+            sun_spec_exp,
+            force_transparent: None,
+            alpha_ref,
+            use_detail,
+            detail_uv_mult,
+            diffuse_tex,
+            detail_tex,
+            maps_tex,
+            normal_tex,
+        });
+    }
+
+    let root = read_node(&mut r, 0)?;
+    Ok(Kn5File { version, textures, materials, root })
+}
+
+fn read_node(r: &mut Reader<'_>, depth: usize) -> Result<Kn5Node> {
+    if depth > 64 {
+        bail!("kn5 node hierarchy too deep");
+    }
+    let nclass = r.i32()?;
+    let name = r.string()?;
+    let child_count = r.i32()?;
+    if child_count < 0 || child_count > 50_000 {
+        bail!("invalid child count {child_count} on node '{name}'");
+    }
+    let active = r.u8()? != 0;
+
+    let kind = match nclass {
+        1 => {
+            let mat = r.mat4()?;
+            Kn5NodeKind::Dummy(mat)
+        }
+        2 => {
+            let _cast_shadows = r.u8()?;
+            let is_visible = r.u8()? != 0;
+            let is_transparent = r.u8()? != 0;
+            let vcount = r.i32()?;
+            if vcount < 0 || vcount > 2_000_000 {
+                bail!("invalid vertex count {vcount} on '{name}'");
+            }
+            let raw_v = r.take(vcount as usize * 44)?;
+            let mut verts = Vec::with_capacity(vcount as usize);
+            for chunk in raw_v.chunks_exact(44) {
+                verts.push([
+                    f32::from_le_bytes(chunk[0..4].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[4..8].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[8..12].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[12..16].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[16..20].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[20..24].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[24..28].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[28..32].try_into().unwrap()),
+                ]);
+            }
+            let icount = r.i32()?;
+            if icount < 0 || icount > 6_000_000 {
+                bail!("invalid index count {icount} on '{name}'");
+            }
+            let raw_i = r.take(icount as usize * 2)?;
+            let mut indices = Vec::with_capacity(icount as usize);
+            for chunk in raw_i.chunks_exact(2) {
+                indices.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+            }
+            let material_id = r.u32()? as usize;
+            let _layer = r.u32()?;
+            let _lod_in = r.f32()?;
+            let _lod_out = r.f32()?;
+            let _bsphere = r.take(16)?;
+            let is_renderable = r.u8()? != 0;
+            Kn5NodeKind::Mesh(Kn5Mesh {
+                name: name.clone(),
+                active,
+                is_visible,
+                is_transparent,
+                is_renderable,
+                material_id,
+                verts,
+                indices,
+            })
+        }
+        3 => {
+            let _cast_shadows = r.u8()?;
+            let is_visible = r.u8()? != 0;
+            let is_transparent = r.u8()? != 0;
+            let bcount = r.i32()?;
+            if bcount < 0 || bcount > 10_000 {
+                bail!("invalid bone count {bcount} on '{name}'");
+            }
+            for _ in 0..bcount {
+                let _bname = r.string()?;
+                let _bmat = r.take(64)?;
+            }
+            let vcount = r.i32()?;
+            if vcount < 0 || vcount > 2_000_000 {
+                bail!("invalid skinned vertex count {vcount} on '{name}'");
+            }
+            let raw_v = r.take(vcount as usize * 76)?;
+            let mut verts = Vec::with_capacity(vcount as usize);
+            for chunk in raw_v.chunks_exact(76) {
+                verts.push([
+                    f32::from_le_bytes(chunk[0..4].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[4..8].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[8..12].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[12..16].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[16..20].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[20..24].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[24..28].try_into().unwrap()),
+                    f32::from_le_bytes(chunk[28..32].try_into().unwrap()),
+                ]);
+            }
+            let icount = r.i32()?;
+            if icount < 0 || icount > 6_000_000 {
+                bail!("invalid skinned index count {icount} on '{name}'");
+            }
+            let raw_i = r.take(icount as usize * 2)?;
+            let mut indices = Vec::with_capacity(icount as usize);
+            for chunk in raw_i.chunks_exact(2) {
+                indices.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+            }
+            let material_id = r.u32()? as usize;
+            let _layer = r.u32()?;
+            let _lod_in = r.f32()?;
+            let _lod_out = r.f32()?;
+            Kn5NodeKind::Mesh(Kn5Mesh {
+                name: name.clone(),
+                active,
+                is_visible,
+                is_transparent,
+                is_renderable: true,
+                material_id,
+                verts,
+                indices,
+            })
+        }
+        other => bail!("unknown kn5 node class {other} on '{name}'"),
+    };
+
+    let mut children = Vec::with_capacity(child_count as usize);
+    for _ in 0..child_count {
+        children.push(read_node(r, depth + 1)?);
+    }
+    Ok(Kn5Node { name, active, kind, children })
+}
+
+// ------------------------------------------------------------------ 4x4 row-vector math
+
+const IDENTITY: [f32; 16] = [
+    1.0, 0.0, 0.0, 0.0,
+    0.0, 1.0, 0.0, 0.0,
+    0.0, 0.0, 1.0, 0.0,
+    0.0, 0.0, 0.0, 1.0,
+];
+
+/// Row-vector multiplication: v * (A * B) == (v * A) * B.
+/// So for child local matrix `L` under parent world matrix `P`, `world = mat4_mul(L, P)`.
+fn mat4_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
+    let mut out = [0.0f32; 16];
+    for r in 0..4 {
+        for c in 0..4 {
+            out[r * 4 + c] = a[r * 4] * b[c]
+                + a[r * 4 + 1] * b[4 + c]
+                + a[r * 4 + 2] * b[8 + c]
+                + a[r * 4 + 3] * b[12 + c];
+        }
+    }
+    out
+}
+
+fn mat4_trs(offset: [f32; 3], rot_deg: [f32; 3], scale: [f32; 3]) -> [f32; 16] {
+    let (rx, ry, rz) = (
+        rot_deg[0].to_radians(),
+        rot_deg[1].to_radians(),
+        rot_deg[2].to_radians(),
+    );
+    let (sx, cx) = rx.sin_cos();
+    let (sy, cy) = ry.sin_cos();
+    let (sz, cz) = rz.sin_cos();
+
+    let ms = [
+        scale[0], 0.0, 0.0, 0.0,
+        0.0, scale[1], 0.0, 0.0,
+        0.0, 0.0, scale[2], 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ];
+    let mrx = [
+        1.0, 0.0, 0.0, 0.0,
+        0.0, cx, sx, 0.0,
+        0.0, -sx, cx, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ];
+    let mry = [
+        cy, 0.0, -sy, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        sy, 0.0, cy, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ];
+    let mrz = [
+        cz, sz, 0.0, 0.0,
+        -sz, cz, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ];
+    let mt = [
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        offset[0], offset[1], offset[2], 1.0,
+    ];
+    let r = mat4_mul(&mat4_mul(&mrx, &mry), &mrz);
+    mat4_mul(&mat4_mul(&ms, &r), &mt)
+}
+
+fn mat3_det(m: &[f32; 16]) -> f32 {
+    m[0] * (m[5] * m[10] - m[6] * m[9])
+        - m[1] * (m[4] * m[10] - m[6] * m[8])
+        + m[2] * (m[4] * m[9] - m[5] * m[8])
+}
+
+fn transform_pos(p: [f32; 3], m: &[f32; 16]) -> [f32; 3] {
+    [
+        p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12],
+        p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13],
+        p[0] * m[2] + p[1] * m[6] + p[2] * m[10] + m[14],
+    ]
+}
+
+fn transform_normal(n: [f32; 3], m: &[f32; 16]) -> [f32; 3] {
+    // Inverse-transpose of upper-left 3x3 (handles non-uniform scale & mirrors).
+    let c00 = m[5] * m[10] - m[6] * m[9];
+    let c01 = -(m[4] * m[10] - m[6] * m[8]);
+    let c02 = m[4] * m[9] - m[5] * m[8];
+    let c10 = -(m[1] * m[10] - m[2] * m[9]);
+    let c11 = m[0] * m[10] - m[2] * m[8];
+    let c12 = -(m[0] * m[9] - m[1] * m[8]);
+    let c20 = m[1] * m[6] - m[2] * m[5];
+    let c21 = -(m[0] * m[6] - m[2] * m[4]);
+    let c22 = m[0] * m[5] - m[1] * m[4];
+    let det = m[0] * c00 + m[1] * c01 + m[2] * c02;
+    let (nx, ny, nz) = if det.abs() > 1e-8 {
+        let sign = if det < 0.0 { -1.0 } else { 1.0 };
+        (
+            (n[0] * c00 + n[1] * c10 + n[2] * c20) * sign,
+            (n[0] * c01 + n[1] * c11 + n[2] * c21) * sign,
+            (n[0] * c02 + n[1] * c12 + n[2] * c22) * sign,
+        )
+    } else {
+        (
+            n[0] * m[0] + n[1] * m[4] + n[2] * m[8],
+            n[0] * m[1] + n[1] * m[5] + n[2] * m[9],
+            n[0] * m[2] + n[1] * m[6] + n[2] * m[10],
+        )
+    };
+    let len = (nx * nx + ny * ny + nz * nz).sqrt();
+    if len > 1e-6 {
+        [nx / len, ny / len, nz / len]
+    } else {
+        [0.0, 1.0, 0.0]
+    }
+}
+
+// ------------------------------------------------------------------ CSP ext_config.ini
+
+#[derive(Debug, Clone)]
+struct InsertRule {
+    file: String,
+    insert_in: Option<String>,
+    offset: [f32; 3],
+    rotation: [f32; 3],
+    scale: [f32; 3],
+    base_dir: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+struct ShaderOverride {
+    materials: Vec<String>,
+    meshes: Vec<String>,
+    shader: Option<String>,
+    blend_mode: Option<u8>,
+    alpha_tested: Option<bool>,
+    is_transparent: Option<bool>,
+    resources: Vec<(String, PathBuf, String)>, // (slot_lower, base_dir, filename)
+    props: Vec<(String, Vec<f32>)>,
+}
+
+#[derive(Debug, Default)]
+struct CspConfig {
+    hide_base: Vec<String>,
+    hide_all: Vec<String>,
+    inserts: Vec<InsertRule>,
+    shader_overrides: Vec<ShaderOverride>,
+}
+
+/// CSP wildcard matching: case-insensitive, both `*` and `?` match 0-or-more arbitrary chars
+/// (matching CSP's `RIM_LF?` -> `RIM_LF`, `RIM_LF_MESH`, `RIM_LF_INNER_MESH` convention).
+pub fn csp_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<u8> = pattern.trim().bytes().map(|b| b.to_ascii_lowercase()).collect();
+    let t: Vec<u8> = text.trim().bytes().map(|b| b.to_ascii_lowercase()).collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star_p, mut star_t) = (None, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == b'*' || p[pi] == b'?') {
+            star_p = Some(pi);
+            pi += 1;
+            star_t = ti;
+        } else if pi < p.len() && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if let Some(sp) = star_p {
+            pi = sp + 1;
+            star_t += 1;
+            ti = star_t;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && (p[pi] == b'*' || p[pi] == b'?') {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+fn split_csv(s: &str) -> Vec<String> {
+    s.split(',')
+        .map(|part| part.trim().trim_matches('"').to_string())
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+fn parse_vec3(s: &str, default: [f32; 3]) -> [f32; 3] {
+    let nums: Vec<f32> = s
+        .split(',')
+        .filter_map(|p| p.trim().parse::<f32>().ok())
+        .collect();
+    match nums.as_slice() {
+        [x, y, z, ..] => [*x, *y, *z],
+        [x] => [*x, *x, *x],
+        _ => default,
+    }
+}
+
+fn parse_multi_ini(text: &str) -> Vec<(String, Vec<(String, String)>)> {
+    let mut sections: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let mut current: Option<(String, Vec<(String, String)>)> = None;
+    for raw in text.lines() {
+        let line = match raw.find(';') {
+            Some(i) => &raw[..i],
+            None => raw,
+        }
+        .trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with("//") {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            if let Some(sec) = current.take() {
+                sections.push(sec);
+            }
+            let name = line[1..line.len() - 1].trim().to_ascii_uppercase();
+            current = Some((name, Vec::new()));
+        } else if let Some((k, v)) = line.split_once('=') {
+            if let Some((_, ref mut kvs)) = current {
+                kvs.push((k.trim().to_ascii_uppercase(), v.trim().to_string()));
+            }
+        }
+    }
+    if let Some(sec) = current {
+        sections.push(sec);
+    }
+    sections
+}
+
+fn kv_get<'a>(kvs: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    kvs.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+}
+
+fn kv_all<'a>(kvs: &'a [(String, String)], key: &str) -> Vec<&'a str> {
+    kvs.iter().filter(|(k, _)| k == key).map(|(_, v)| v.as_str()).collect()
+}
+
+fn section_matches_file_and_skin(kvs: &[(String, String)], primary_kn5_name: &str, skin: &str) -> bool {
+    if let Some(files) = kv_get(kvs, "FILE") {
+        let list = split_csv(files);
+        if !list.is_empty() && !list.iter().any(|pat| csp_match(pat, primary_kn5_name)) {
+            return false;
+        }
+    }
+    if let Some(skins) = kv_get(kvs, "SKINS") {
+        let list = split_csv(skins);
+        if !list.is_empty() && !list.iter().any(|pat| csp_match(pat, skin)) {
+            return false;
+        }
+    }
+    if kv_get(kvs, "ACTIVE").map(|v| v.trim() == "0").unwrap_or(false) {
+        return false;
+    }
+    true
+}
+
+fn parse_ext_config_into(path: &Path, primary_kn5_name: &str, skin: &str, out: &mut CspConfig, depth: usize) {
+    if depth > 2 {
+        return;
+    }
+    let Ok(text) = fs::read_to_string(path) else { return };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
+    for (sec, kvs) in parse_multi_ini(&text) {
+        if let Some(inc) = sec.strip_prefix("INCLUDE:") {
+            let rel = inc.trim();
+            if !rel.is_empty() && !rel.to_ascii_lowercase().starts_with("common/") && !rel.contains("..") {
+                let inc_path = base_dir.join(rel);
+                if inc_path.is_file() {
+                    parse_ext_config_into(&inc_path, primary_kn5_name, skin, out, depth + 1);
+                }
+            }
+            continue;
+        }
+        if sec == "INCLUDE" {
+            for rel in kv_all(&kvs, "INCLUDE") {
+                let rel = rel.trim();
+                if !rel.is_empty() && !rel.to_ascii_lowercase().starts_with("common/") && !rel.contains("..") {
+                    let inc_path = base_dir.join(rel);
+                    if inc_path.is_file() {
+                        parse_ext_config_into(&inc_path, primary_kn5_name, skin, out, depth + 1);
+                    }
+                }
+            }
+            continue;
+        }
+        if sec.starts_with("MODEL_REPLACEMENT") {
+            if !section_matches_file_and_skin(&kvs, primary_kn5_name, skin) {
+                continue;
+            }
+            for h in kv_all(&kvs, "HIDE") {
+                out.hide_base.extend(split_csv(h));
+            }
+            if let Some(ins) = kv_get(&kvs, "INSERT") {
+                let ins_file = ins.trim().trim_matches('"').to_string();
+                if !ins_file.is_empty() {
+                    let insert_in = kv_get(&kvs, "INSERT_IN")
+                        .or_else(|| kv_get(&kvs, "INSERT_AFTER"))
+                        .map(|s| s.trim().trim_matches('"').to_string())
+                        .filter(|s| !s.is_empty());
+                    let offset = kv_get(&kvs, "OFFSET")
+                        .map(|s| parse_vec3(s, [0.0, 0.0, 0.0]))
+                        .unwrap_or([0.0, 0.0, 0.0]);
+                    let rotation = kv_get(&kvs, "ROTATION")
+                        .map(|s| parse_vec3(s, [0.0, 0.0, 0.0]))
+                        .unwrap_or([0.0, 0.0, 0.0]);
+                    let scale = kv_get(&kvs, "SCALE")
+                        .map(|s| parse_vec3(s, [1.0, 1.0, 1.0]))
+                        .unwrap_or([1.0, 1.0, 1.0]);
+                    out.inserts.push(InsertRule {
+                        file: ins_file,
+                        insert_in,
+                        offset,
+                        rotation,
+                        scale,
+                        base_dir: base_dir.clone(),
+                    });
+                }
+            }
+        } else if sec.starts_with("MESH_ADJUSTMENT") {
+            if !section_matches_file_and_skin(&kvs, primary_kn5_name, skin) {
+                continue;
+            }
+            let is_hidden = kv_get(&kvs, "IS_RENDERABLE").map(|v| v.trim() == "0").unwrap_or(false)
+                || kv_get(&kvs, "IS_ACTIVE").map(|v| v.trim() == "0").unwrap_or(false);
+            if is_hidden {
+                for m in kv_all(&kvs, "MESHES") {
+                    out.hide_all.extend(split_csv(m));
+                }
+            }
+        } else if sec.starts_with("SHADER_REPLACEMENT") {
+            if !section_matches_file_and_skin(&kvs, primary_kn5_name, skin) {
+                continue;
+            }
+            let mut materials = Vec::new();
+            for m in kv_all(&kvs, "MATERIALS") {
+                materials.extend(split_csv(m));
+            }
+            let mut meshes = Vec::new();
+            for m in kv_all(&kvs, "MESHES") {
+                meshes.extend(split_csv(m));
+            }
+            if materials.is_empty() && meshes.is_empty() {
+                continue;
+            }
+            let shader = kv_get(&kvs, "SHADER")
+                .map(|s| s.trim().trim_matches('"').to_string())
+                .filter(|s| !s.is_empty());
+            let mut blend_mode: Option<u8> = None;
+            let mut alpha_tested: Option<bool> = None;
+            if let Some(bm) = kv_get(&kvs, "BLEND_MODE") {
+                match bm.trim().to_ascii_uppercase().as_str() {
+                    "OPAQUE" | "0" => { blend_mode = Some(0); alpha_tested = Some(false); }
+                    "ALPHA_BLEND" | "1" => { blend_mode = Some(1); }
+                    "ALPHA_TEST" | "2" => { blend_mode = Some(2); alpha_tested = Some(true); }
+                    _ => {}
+                }
+            }
+            let is_transparent = kv_get(&kvs, "IS_TRANSPARENT").and_then(|v| match v.trim() {
+                "1" | "true" | "TRUE" => Some(true),
+                "0" | "false" | "FALSE" => Some(false),
+                _ => None,
+            });
+
+            // Collect RESOURCE_n / RESOURCE_FILE_n (supports numeric suffixes and `...`)
+            let mut resources = Vec::new();
+            let mut res_slots: HashMap<String, String> = HashMap::new();
+            let mut res_files: HashMap<String, String> = HashMap::new();
+            for (k, v) in &kvs {
+                if let Some(sfx) = k.strip_prefix("RESOURCE_FILE_") {
+                    res_files.insert(sfx.to_string(), v.trim().trim_matches('"').to_string());
+                } else if let Some(sfx) = k.strip_prefix("RESOURCE_") {
+                    res_slots.insert(sfx.to_string(), v.trim().to_ascii_lowercase());
+                }
+            }
+            for (sfx, slot) in res_slots {
+                if let Some(file) = res_files.get(&sfx) {
+                    if !file.is_empty() && matches!(slot.as_str(), "txdiffuse" | "txdetail" | "txmaps" | "txnormal") {
+                        resources.push((slot, base_dir.clone(), file.clone()));
+                    }
+                }
+            }
+
+            // Collect ALL PROP_* lines (including repeated `PROP_...` used by 9,000+ CSP configs!)
+            let mut props = Vec::new();
+            for (k, val) in &kvs {
+                if !k.starts_with("PROP_") {
+                    continue;
+                }
+                let parts: Vec<&str> = val.split(',').map(|s| s.trim()).collect();
+                if parts.len() >= 2 {
+                    let pname = parts[0].to_string();
+                    let nums: Vec<f32> = parts[1..].iter().filter_map(|p| p.parse::<f32>().ok()).collect();
+                    if !nums.is_empty() {
+                        props.push((pname, nums));
+                    }
+                }
+            }
+            if shader.is_some() || blend_mode.is_some() || is_transparent.is_some() || !resources.is_empty() || !props.is_empty() {
+                out.shader_overrides.push(ShaderOverride {
+                    materials,
+                    meshes,
+                    shader,
+                    blend_mode,
+                    alpha_tested,
+                    is_transparent,
+                    resources,
+                    props,
+                });
+            }
+        } else if sec.starts_with("MATERIAL_CARPAINT") {
+            if !section_matches_file_and_skin(&kvs, primary_kn5_name, skin) {
+                continue;
+            }
+            let mut materials = Vec::new();
+            for m in kv_all(&kvs, "CARPAINTMATERIAL") {
+                materials.extend(split_csv(m));
+            }
+            for m in kv_all(&kvs, "MATERIALS") {
+                materials.extend(split_csv(m));
+            }
+            if !materials.is_empty() {
+                let mut props = Vec::new();
+                if sec.contains("METALLIC") || sec.contains("CHAMELEON") || sec.contains("FLAKES") {
+                    props.push(("extColoredReflection".to_string(), vec![0.40]));
+                    props.push(("extExtraSharpLocalReflections".to_string(), vec![0.75]));
+                }
+                if sec.contains("MATTE") {
+                    props.push(("fresnelMaxLevel".to_string(), vec![0.12]));
+                    props.push(("ksSpecularEXP".to_string(), vec![16.0]));
+                }
+                if let Some(ba) = kv_get(&kvs, "BRIGHTNESSADJUSTMENT").and_then(|v| v.parse::<f32>().ok()) {
+                    props.push(("brightnessAdjustment".to_string(), vec![ba]));
+                }
+                if let Some(fm) = kv_get(&kvs, "FRESNELMAX").and_then(|v| v.parse::<f32>().ok()) {
+                    props.push(("fresnelMaxLevel".to_string(), vec![fm.clamp(0.02, 1.0)]));
+                }
+                if let Some(fc) = kv_get(&kvs, "FRESNELC").and_then(|v| v.parse::<f32>().ok()) {
+                    props.push(("fresnelC".to_string(), vec![fc.clamp(0.01, 0.5)]));
+                }
+                if !props.is_empty() {
+                    out.shader_overrides.push(ShaderOverride {
+                        materials,
+                        meshes: Vec::new(),
+                        shader: None,
+                        blend_mode: None,
+                        alpha_tested: None,
+                        is_transparent: None,
+                        resources: Vec::new(),
+                        props,
+                    });
+                }
+            }
+        } else if sec.starts_with("MATERIAL_ADJUSTMENT") {
+            if !section_matches_file_and_skin(&kvs, primary_kn5_name, skin) {
+                continue;
+            }
+            let has_cond = kv_get(&kvs, "CONDITION").is_some();
+            let mut materials = Vec::new();
+            for m in kv_all(&kvs, "MATERIALS") {
+                materials.extend(split_csv(m));
+            }
+            let mut meshes = Vec::new();
+            for m in kv_all(&kvs, "MESHES") {
+                meshes.extend(split_csv(m));
+            }
+            if materials.is_empty() && meshes.is_empty() {
+                continue;
+            }
+            let mut props = Vec::new();
+            for i in 0..=8 {
+                if let Some(pname) = kv_get(&kvs, &format!("KEY_{i}")) {
+                    let vkey = if has_cond { format!("VALUE_{i}_OFF") } else { format!("VALUE_{i}") };
+                    if let Some(vstr) = kv_get(&kvs, &vkey) {
+                        let nums: Vec<f32> = vstr.split(',').filter_map(|p| p.trim().parse::<f32>().ok()).collect();
+                        if !nums.is_empty() {
+                            props.push((pname.trim().to_string(), nums));
+                        }
+                    }
+                }
+            }
+            if !props.is_empty() {
+                out.shader_overrides.push(ShaderOverride {
+                    materials,
+                    meshes,
+                    shader: None,
+                    blend_mode: None,
+                    alpha_tested: None,
+                    is_transparent: None,
+                    resources: Vec::new(),
+                    props,
+                });
+            }
+        }
+    }
+}
+
+fn parse_blurred_objects(car_dir: &Path) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(car_dir.join("data/blurred_objects.ini")) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (sec, kvs) in parse_multi_ini(&text) {
+        if sec.starts_with("OBJECT_") {
+            let min_speed: f32 = kv_get(&kvs, "MIN_SPEED").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            if min_speed > 0.0 {
+                if let Some(name) = kv_get(&kvs, "NAME") {
+                    out.push(name.trim().to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------------ Scene assembly
+
+pub fn find_primary_kn5(car_dir: &Path) -> Result<PathBuf> {
+    if let Ok(text) = fs::read_to_string(car_dir.join("data/lods.ini")) {
+        for (sec, kvs) in parse_multi_ini(&text) {
+            if sec == "LOD_0" {
+                if let Some(file) = kv_get(&kvs, "FILE") {
+                    let candidate = car_dir.join(file.trim());
+                    if candidate.is_file() {
+                        return Ok(candidate);
+                    }
+                }
+            }
+        }
+    }
+    let car_id = car_dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let direct = car_dir.join(format!("{car_id}.kn5"));
+    if direct.is_file() {
+        return Ok(direct);
+    }
+    let mut best: Option<(u64, PathBuf)> = None;
+    for entry in fs::read_dir(car_dir)?.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let Some(name) = p.file_name().and_then(|s| s.to_str()) else { continue };
+        let lower = name.to_ascii_lowercase();
+        if !lower.ends_with(".kn5")
+            || lower == "collider.kn5"
+            || lower.contains("_lod_b")
+            || lower.contains("_lod_c")
+            || lower.contains("_lod_d")
+        {
+            continue;
+        }
+        let sz = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if best.as_ref().map(|(b, _)| sz > *b).unwrap_or(true) {
+            best = Some((sz, p));
+        }
+    }
+    best.map(|(_, p)| p).ok_or_else(|| anyhow!("no primary .kn5 found in {}", car_dir.display()))
+}
+
+fn is_static_hidden_name(name: &str) -> bool {
+    let u = name.to_ascii_uppercase();
+    u.contains("_BLUR")
+        || u.starts_with("BLUR_")
+        || u.starts_with("DAMAGE_GLASS")
+        || u.starts_with("DRIVER:")
+        || u.starts_with("DRIVER_")
+        || u == "DRIVER"
+        || u == "CINTURE_ON"
+        || u.starts_with("COLLIDER")
+        || u.starts_with("AC_CREW")
+        || u.starts_with("LIGHT_BEAM")
+}
+
+fn matches_any(patterns: &[String], name: &str) -> bool {
+    patterns.iter().any(|p| csp_match(p, name))
+}
+
+fn collect_node_transforms(node: &Kn5Node, parent: &[f32; 16], map: &mut HashMap<String, [f32; 16]>) {
+    let world = match &node.kind {
+        Kn5NodeKind::Dummy(m) => mat4_mul(m, parent),
+        Kn5NodeKind::Mesh(_) => *parent,
+    };
+    map.entry(node.name.to_ascii_lowercase()).or_insert(world);
+    for ch in &node.children {
+        collect_node_transforms(ch, &world, map);
+    }
+}
+
+#[derive(Serialize)]
+struct OutMaterial {
+    name: String,
+    shader: String,
+    diffuse_tex: Option<String>,
+    detail_tex: Option<String>,
+    maps_tex: Option<String>,
+    normal_tex: Option<String>,
+    use_detail: f32,
+    detail_uv_mult: f32,
+    ambient: f32,
+    diffuse: f32,
+    specular: f32,
+    spec_exp: f32,
+    emissive: [f32; 3],
+    fresnel_max: f32,
+    fresnel_c: f32,
+    fresnel_exp: f32,
+    colored_refl: f32,
+    extra_sharp_refl: f32,
+    reflection_mode: u8,
+    uv_mult: f32,
+    brightness_adj: f32,
+    sun_spec: f32,
+    sun_spec_exp: f32,
+    blend: u8,
+    alpha_test: bool,
+    alpha_ref: f32,
+    kind: &'static str,
+}
+
+#[derive(Serialize)]
+struct OutMesh {
+    name: String,
+    mat: usize,
+    v_off: usize,
+    v_count: usize,
+    i_off: usize,
+    i_count: usize,
+    transparent: bool,
+}
+
+#[derive(Serialize)]
+struct OutHeader {
+    bbox: [f32; 6],
+    materials: Vec<OutMaterial>,
+    meshes: Vec<OutMesh>,
+}
+
+pub struct BuiltShowroomCar {
+    pub payload: Vec<u8>,
+    pub textures: BTreeMap<String, Vec<u8>>, // lowercase texture name -> raw bytes
+    pub mesh_count: usize,
+    pub tri_count: usize,
+}
+
+fn is_glass_shader(shader: &str) -> bool {
+    let sh = shader.to_ascii_lowercase();
+    sh.contains("windscreen") || sh.contains("glass") || sh.contains("perpixelalpha")
+}
+
+fn classify_material(m: &Kn5Material) -> &'static str {
+    let sh = m.shader.to_ascii_lowercase();
+    let nm = m.name.to_ascii_lowercase();
+    if is_glass_shader(&m.shader) || (m.blend_mode == 1 && (nm.contains("glass") || nm.contains("window") || nm.contains("windscreen") || nm.contains("lens") || nm.contains("visor"))) {
+        "glass"
+    } else if sh.contains("tyre") || nm.contains("tyre") || nm.contains("tire") || nm.contains("rubber") {
+        "rubber"
+    } else if nm.contains("chrome") || nm.contains("mirror") || (m.fresnel_max >= 0.85 && m.specular >= 0.6) {
+        "chrome"
+    } else if sh.contains("carpaint") || sh.contains("multimap") || nm.contains("body") || nm.contains("paint") || nm.contains("chassi") || nm.contains("livery") || nm.contains("skin") || m.fresnel_max >= 0.35 {
+        "paint"
+    } else if m.emissive[0] > 0.5 || m.emissive[1] > 0.5 || m.emissive[2] > 0.5 {
+        "light"
+    } else {
+        "matte"
+    }
+}
+
+fn resolve_extra_file(rule_base: &Path, car_dir: &Path, skin: &str, filename: &str) -> Option<PathBuf> {
+    let candidates = [
+        car_dir.join("skins").join(skin).join(filename),
+        rule_base.join(filename),
+        car_dir.join("extension").join(filename),
+        car_dir.join(filename),
+    ];
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn is_dummy_tex(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    let stem = Path::new(&l).file_stem().and_then(|s| s.to_str()).unwrap_or(&l);
+    matches!(stem, "flat_nm" | "flat-nm" | "flatnm" | "null" | "blank" | "none")
+}
+
+fn mat_selector_matches(pattern: &str, mat: &Kn5Material) -> bool {
+    let trimmed = pattern.trim();
+    if let Some(sh_pat) = trimmed.strip_prefix("shader:").or_else(|| trimmed.strip_prefix("SHADER:")) {
+        return csp_match(sh_pat, &mat.shader);
+    }
+    csp_match(trimmed, &mat.name)
+}
+
+fn apply_single_override(
+    mat: &mut Kn5Material,
+    ov: &ShaderOverride,
+    car_dir: &Path,
+    skin: &str,
+    tex_pool: &mut HashMap<String, Vec<u8>>,
+) {
+    if let Some(ref sh) = ov.shader {
+        mat.shader = sh.clone();
+        let shl = sh.to_ascii_lowercase();
+        if shl.contains("perpixelat") || shl.ends_with("_at") {
+            mat.alpha_tested = true;
+        }
+        if shl.contains("windscreen") || shl.contains("alpha") {
+            mat.blend_mode = 1;
+        }
+    }
+    if let Some(bm) = ov.blend_mode {
+        mat.blend_mode = bm;
+    }
+    if let Some(at) = ov.alpha_tested {
+        mat.alpha_tested = at;
+    }
+    if let Some(tr) = ov.is_transparent {
+        mat.force_transparent = Some(tr);
+    }
+    for (slot, base_dir, fname) in &ov.resources {
+        if let Some(path) = resolve_extra_file(base_dir, car_dir, skin, fname) {
+            if let Ok(bytes) = fs::read(&path) {
+                let key = fname.to_ascii_lowercase();
+                tex_pool.insert(key.clone(), bytes);
+                match slot.as_str() {
+                    "txdiffuse" => mat.diffuse_tex = Some(key),
+                    "txdetail" => mat.detail_tex = Some(key),
+                    "txmaps" => mat.maps_tex = Some(key),
+                    "txnormal" => mat.normal_tex = Some(key),
+                    _ => {}
+                }
+            }
+        }
+    }
+    for (pname, vals) in &ov.props {
+        match pname.as_str() {
+            "ksAmbient" if !vals.is_empty() => mat.ambient = vals[0],
+            "ksDiffuse" if !vals.is_empty() => mat.diffuse = vals[0],
+            "ksSpecular" if !vals.is_empty() => mat.specular = vals[0],
+            "ksSpecularEXP" if !vals.is_empty() => mat.spec_exp = vals[0],
+            "ksAlphaRef" if !vals.is_empty() => mat.alpha_ref = vals[0],
+            "fresnelMaxLevel" if !vals.is_empty() => mat.fresnel_max = vals[0],
+            "fresnelC" if !vals.is_empty() => mat.fresnel_c = vals[0],
+            "fresnelEXP" if !vals.is_empty() => mat.fresnel_exp = vals[0].clamp(0.5, 16.0),
+            "extColoredReflection" | "extColoredBaseReflection" if !vals.is_empty() => mat.colored_refl = vals[0].clamp(0.0, 1.0),
+            "extExtraSharpLocalReflections" if !vals.is_empty() => mat.extra_sharp_refl = vals[0].clamp(0.0, 2.0),
+            "isAdditive" if !vals.is_empty() => mat.reflection_mode = vals[0].round().clamp(0.0, 2.0) as u8,
+            "diffuseMult" if !vals.is_empty() => mat.uv_mult = if vals[0].abs() > 0.001 { vals[0] } else { 1.0 },
+            "brightnessAdjustment" if !vals.is_empty() => mat.brightness_adj = vals[0].clamp(0.15, 2.0),
+            "sunSpecular" if !vals.is_empty() => mat.sun_spec = vals[0].clamp(0.0, 20.0),
+            "sunSpecularEXP" if !vals.is_empty() => mat.sun_spec_exp = vals[0].clamp(2.0, 512.0),
+            "useDetail" if !vals.is_empty() => mat.use_detail = vals[0],
+            "detailUVMultiplier" if !vals.is_empty() => mat.detail_uv_mult = vals[0],
+            "ksEmissive" if vals.len() >= 3 => mat.emissive = [vals[0], vals[1], vals[2]],
+            "ksEmissive" if vals.len() == 1 => mat.emissive = [vals[0], vals[0], vals[0]],
+            _ => {}
+        }
+    }
+}
+
+fn apply_shader_overrides(
+    mats: &mut Vec<Kn5Material>,
+    root: &mut Kn5Node,
+    overrides: &[ShaderOverride],
+    car_dir: &Path,
+    skin: &str,
+    tex_pool: &mut HashMap<String, Vec<u8>>,
+) {
+    // 1. Material-wide overrides (no MESHES filter)
+    for ov in overrides {
+        if !ov.meshes.is_empty() {
+            continue;
+        }
+        for mat in mats.iter_mut() {
+            if ov.materials.iter().any(|p| mat_selector_matches(p, mat)) {
+                apply_single_override(mat, ov, car_dir, skin, tex_pool);
+            }
+        }
+    }
+    // 2. Mesh-targeted overrides (clone material per affected mesh so sibling meshes stay intact)
+    let mesh_ovs: Vec<&ShaderOverride> = overrides.iter().filter(|ov| !ov.meshes.is_empty()).collect();
+    if mesh_ovs.is_empty() {
+        return;
+    }
+    fn walk_mesh_ov(
+        node: &mut Kn5Node,
+        mats: &mut Vec<Kn5Material>,
+        mesh_ovs: &[&ShaderOverride],
+        car_dir: &Path,
+        skin: &str,
+        tex_pool: &mut HashMap<String, Vec<u8>>,
+    ) {
+        if let Kn5NodeKind::Mesh(ref mut mesh) = node.kind {
+            let matching: Vec<&&ShaderOverride> = mesh_ovs
+                .iter()
+                .filter(|ov| {
+                    let mesh_ok = ov.meshes.iter().any(|p| csp_match(p, &mesh.name));
+                    let mat_ok = ov.materials.is_empty()
+                        || mats
+                            .get(mesh.material_id)
+                            .map(|m| ov.materials.iter().any(|p| mat_selector_matches(p, m)))
+                            .unwrap_or(false);
+                    mesh_ok && mat_ok
+                })
+                .collect();
+            if !matching.is_empty() {
+                if let Some(base) = mats.get(mesh.material_id).cloned() {
+                    let mut cloned = base;
+                    for ov in matching {
+                        apply_single_override(&mut cloned, ov, car_dir, skin, tex_pool);
+                    }
+                    let new_id = mats.len();
+                    mats.push(cloned);
+                    mesh.material_id = new_id;
+                }
+            }
+        }
+        for ch in &mut node.children {
+            walk_mesh_ov(ch, mats, mesh_ovs, car_dir, skin, tex_pool);
+        }
+    }
+    walk_mesh_ov(root, mats, &mesh_ovs, car_dir, skin, tex_pool);
+}
+
+fn load_skin_texture_overrides(
+    car_dir: &Path,
+    skin: &str,
+    tex_pool: &mut HashMap<String, Vec<u8>>,
+) {
+    let skin_dir = car_dir.join("skins").join(skin);
+    let Ok(rd) = fs::read_dir(&skin_dir) else { return };
+    let mut stem_to_keys: HashMap<String, Vec<String>> = HashMap::new();
+    for k in tex_pool.keys() {
+        let stem = Path::new(k).file_stem().and_then(|s| s.to_str()).unwrap_or(k).to_ascii_lowercase();
+        stem_to_keys.entry(stem).or_default().push(k.clone());
+    }
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let Some(fname) = p.file_name().and_then(|s| s.to_str()) else { continue };
+        let lower = fname.to_ascii_lowercase();
+        if !(lower.ends_with(".dds") || lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg")) {
+            continue;
+        }
+        if lower == "preview.jpg" || lower == "preview.png" || lower == "livery.png" || lower == "livery.jpg" {
+            continue;
+        }
+        files.push((lower, p));
+    }
+    // Process non-DDS first so DDS always wins on stem fallback (e.g. skin has both ext_bodyao.dds & ext_bodyao.png).
+    files.sort_by_key(|(l, _)| if l.ends_with(".dds") { 1 } else { 0 });
+    let exact_names: BTreeSet<String> = files.iter().map(|(l, _)| l.clone()).collect();
+    for (lower, p) in files {
+        let Ok(bytes) = fs::read(&p) else { continue };
+        tex_pool.insert(lower.clone(), bytes.clone());
+        let stem = Path::new(&lower).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+        if let Some(keys) = stem_to_keys.get(&stem) {
+            for k in keys {
+                if k != &lower && !exact_names.contains(k) {
+                    tex_pool.insert(k.clone(), bytes.clone());
+                }
+            }
+        }
+    }
+}
+
+struct EmitCtx<'a> {
+    materials_offset: usize,
+    materials: &'a [Kn5Material],
+    hide_patterns: &'a [String],
+    out_meshes: &'a mut Vec<OutMesh>,
+    bin_buf: &'a mut Vec<u8>,
+    bbox: &'a mut [f32; 6],
+    has_bbox: &'a mut bool,
+    tri_count: &'a mut usize,
+}
+
+fn emit_node(node: &Kn5Node, parent: &[f32; 16], ctx: &mut EmitCtx<'_>) {
+    if !node.active || is_static_hidden_name(&node.name) || matches_any(ctx.hide_patterns, &node.name) {
+        return;
+    }
+    let world = match &node.kind {
+        Kn5NodeKind::Dummy(m) => mat4_mul(m, parent),
+        Kn5NodeKind::Mesh(mesh) => {
+            if mesh.active && mesh.is_visible && mesh.is_renderable && !mesh.verts.is_empty() && mesh.indices.len() >= 3 {
+                let mat_idx = mesh.material_id.min(ctx.materials.len().saturating_sub(1));
+                let mat = ctx.materials.get(mat_idx);
+                // Hide crash-damage broken glass overlay meshes in showroom.
+                if mat.map(|m| m.shader.eq_ignore_ascii_case("ksBrokenGlass")).unwrap_or(false) {
+                    return;
+                }
+                // Only render in the alpha-blend transparent pass when the material actually uses
+                // alpha blending (blend_mode == 1) or a glass/alpha shader. Never treat AC's
+                // `isAdditive` (reflection blend mode) as alpha transparency!
+                let transparent = match mat.and_then(|m| m.force_transparent) {
+                    Some(false) => false,
+                    Some(true) => mat.map(|m| m.blend_mode == 1 || is_glass_shader(&m.shader)).unwrap_or(false),
+                    None => mat.map(|m| m.blend_mode == 1 || is_glass_shader(&m.shader)).unwrap_or(false),
+                };
+                let flip_winding = mat3_det(parent) < 0.0;
+
+                // Align vertex offset to 4 bytes
+                while ctx.bin_buf.len() % 4 != 0 {
+                    ctx.bin_buf.push(0);
+                }
+                let v_off = ctx.bin_buf.len();
+                let mut local_min = [f32::INFINITY; 3];
+                let mut local_max = [f32::NEG_INFINITY; 3];
+                for v in &mesh.verts {
+                    let p = transform_pos([v[0], v[1], v[2]], parent);
+                    let n = transform_normal([v[3], v[4], v[5]], parent);
+                    for k in 0..3 {
+                        if p[k].is_finite() {
+                            local_min[k] = local_min[k].min(p[k]);
+                            local_max[k] = local_max[k].max(p[k]);
+                        }
+                    }
+                    for f in [p[0], p[1], p[2], n[0], n[1], n[2], v[6], v[7]] {
+                        ctx.bin_buf.extend_from_slice(&f.to_le_bytes());
+                    }
+                }
+                if local_min[0].is_finite() && !transparent {
+                    // Ignore freak outlier meshes > 20m away from origin
+                    if local_max[0].abs() < 20.0 && local_max[1].abs() < 20.0 && local_max[2].abs() < 20.0 {
+                        if !*ctx.has_bbox {
+                            *ctx.bbox = [local_min[0], local_min[1], local_min[2], local_max[0], local_max[1], local_max[2]];
+                            *ctx.has_bbox = true;
+                        } else {
+                            for k in 0..3 {
+                                ctx.bbox[k] = ctx.bbox[k].min(local_min[k]);
+                                ctx.bbox[k + 3] = ctx.bbox[k + 3].max(local_max[k]);
+                            }
+                        }
+                    }
+                }
+
+                let i_off = ctx.bin_buf.len();
+                let tri_indices = (mesh.indices.len() / 3) * 3;
+                if flip_winding {
+                    for tri in mesh.indices[..tri_indices].chunks_exact(3) {
+                        ctx.bin_buf.extend_from_slice(&tri[0].to_le_bytes());
+                        ctx.bin_buf.extend_from_slice(&tri[2].to_le_bytes());
+                        ctx.bin_buf.extend_from_slice(&tri[1].to_le_bytes());
+                    }
+                } else {
+                    for &idx in &mesh.indices[..tri_indices] {
+                        ctx.bin_buf.extend_from_slice(&idx.to_le_bytes());
+                    }
+                }
+                *ctx.tri_count += tri_indices / 3;
+                ctx.out_meshes.push(OutMesh {
+                    name: mesh.name.clone(),
+                    mat: ctx.materials_offset + mat_idx,
+                    v_off,
+                    v_count: mesh.verts.len(),
+                    i_off,
+                    i_count: tri_indices,
+                    transparent,
+                });
+            }
+            *parent
+        }
+    };
+    for ch in &node.children {
+        emit_node(ch, &world, ctx);
+    }
+}
+
+/// Build the complete 3D showroom scene for a car and skin, applying CSP `ext_config.ini` rules.
+pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<BuiltShowroomCar> {
+    let car_dir = ac_root.join("content/cars").join(car_id);
+    if !car_dir.is_dir() {
+        bail!("car folder not found: {car_id}");
+    }
+    let primary_path = find_primary_kn5(&car_dir)?;
+    let primary_name = primary_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string();
+
+    let raw = fs::read(&primary_path)?;
+    let mut primary = parse_kn5(&raw)?;
+
+    // Parse CSP ext_config.ini (car extension first, then skin-specific override) + blurred_objects.ini
+    let mut csp = CspConfig::default();
+    csp.hide_base.extend(parse_blurred_objects(&car_dir));
+    parse_ext_config_into(&car_dir.join("extension/ext_config.ini"), &primary_name, skin, &mut csp, 0);
+    if !skin.is_empty() {
+        parse_ext_config_into(&car_dir.join("skins").join(skin).join("ext_config.ini"), &primary_name, skin, &mut csp, 0);
+    }
+
+    // Collect world transforms of every node in the primary KN5 so INSERT_IN targets work cleanly.
+    let mut node_transforms: HashMap<String, [f32; 16]> = HashMap::new();
+    collect_node_transforms(&primary.root, &IDENTITY, &mut node_transforms);
+
+    // Master texture pool: start with primary KN5 embedded textures
+    let mut tex_pool: HashMap<String, Vec<u8>> = std::mem::take(&mut primary.textures);
+
+    // Parse inserted KN5 files from CSP [MODEL_REPLACEMENT_...]
+    let mut inserted_kn5s: Vec<(Kn5File, [f32; 16])> = Vec::new();
+    for rule in &csp.inserts {
+        let Some(ins_path) = resolve_extra_file(&rule.base_dir, &car_dir, skin, &rule.file) else {
+            continue;
+        };
+        let Ok(ins_raw) = fs::read(&ins_path) else { continue };
+        let Ok(mut ins_kn5) = parse_kn5(&ins_raw) else { continue };
+        // Merge inserted textures (don't clobber existing unless absent; skin overrides run after!)
+        for (k, v) in std::mem::take(&mut ins_kn5.textures) {
+            tex_pool.entry(k).or_insert(v);
+        }
+        let anchor = rule
+            .insert_in
+            .as_ref()
+            .and_then(|target| node_transforms.get(&target.to_ascii_lowercase()).copied())
+            .unwrap_or(IDENTITY);
+        let local_trs = mat4_trs(rule.offset, rule.rotation, rule.scale);
+        let world = mat4_mul(&local_trs, &anchor);
+        inserted_kn5s.push((ins_kn5, world));
+    }
+
+    // Apply skin texture overrides (livery, rims, decals, etc.) on top of all embedded textures
+    if !skin.is_empty() {
+        load_skin_texture_overrides(&car_dir, skin, &mut tex_pool);
+    }
+
+    // Apply CSP [SHADER_REPLACEMENT_...] & [MATERIAL_ADJUSTMENT_...] to both primary & inserted models
+    apply_shader_overrides(&mut primary.materials, &mut primary.root, &csp.shader_overrides, &car_dir, skin, &mut tex_pool);
+    for (ins, _) in &mut inserted_kn5s {
+        apply_shader_overrides(&mut ins.materials, &mut ins.root, &csp.shader_overrides, &car_dir, skin, &mut tex_pool);
+    }
+
+    // Emit geometry
+    let mut all_materials: Vec<OutMaterial> = Vec::new();
+    let mut out_meshes: Vec<OutMesh> = Vec::new();
+    let mut bin_buf: Vec<u8> = Vec::new();
+    let mut bbox = [-1.0, 0.0, -2.0, 1.0, 1.2, 2.0];
+    let mut has_bbox = false;
+    let mut tri_count = 0usize;
+
+    let mut base_hide = csp.hide_base.clone();
+    base_hide.extend(csp.hide_all.iter().cloned());
+
+    let push_mats = |src: &[Kn5Material], dst: &mut Vec<OutMaterial>| -> usize {
+        let off = dst.len();
+        for m in src {
+            let clean_opt = |o: &Option<String>| -> Option<String> {
+                o.as_ref().map(|s| s.to_ascii_lowercase()).filter(|s| !is_dummy_tex(s))
+            };
+            dst.push(OutMaterial {
+                name: m.name.clone(),
+                shader: m.shader.clone(),
+                diffuse_tex: m.diffuse_tex.as_ref().map(|s| s.to_ascii_lowercase()).filter(|s| !s.is_empty()),
+                detail_tex: if m.use_detail > 0.01 { clean_opt(&m.detail_tex) } else { None },
+                maps_tex: clean_opt(&m.maps_tex),
+                normal_tex: clean_opt(&m.normal_tex),
+                use_detail: m.use_detail,
+                detail_uv_mult: if m.detail_uv_mult.abs() > 0.001 { m.detail_uv_mult } else { 1.0 },
+                ambient: m.ambient,
+                diffuse: m.diffuse,
+                specular: m.specular,
+                spec_exp: m.spec_exp,
+                emissive: m.emissive,
+                fresnel_max: m.fresnel_max,
+                fresnel_c: m.fresnel_c,
+                fresnel_exp: m.fresnel_exp,
+                colored_refl: m.colored_refl,
+                extra_sharp_refl: m.extra_sharp_refl,
+                reflection_mode: m.reflection_mode,
+                uv_mult: if m.shader.to_ascii_lowercase().contains("uvmult") { m.uv_mult } else { 1.0 },
+                brightness_adj: m.brightness_adj,
+                sun_spec: m.sun_spec,
+                sun_spec_exp: m.sun_spec_exp,
+                blend: m.blend_mode,
+                alpha_test: m.alpha_tested,
+                alpha_ref: m.alpha_ref,
+                kind: classify_material(m),
+            });
+        }
+        off
+    };
+
+    let base_mat_off = push_mats(&primary.materials, &mut all_materials);
+    {
+        let mut ctx = EmitCtx {
+            materials_offset: base_mat_off,
+            materials: &primary.materials,
+            hide_patterns: &base_hide,
+            out_meshes: &mut out_meshes,
+            bin_buf: &mut bin_buf,
+            bbox: &mut bbox,
+            has_bbox: &mut has_bbox,
+            tri_count: &mut tri_count,
+        };
+        emit_node(&primary.root, &IDENTITY, &mut ctx);
+    }
+
+    for (ins, world) in &inserted_kn5s {
+        let ins_mat_off = push_mats(&ins.materials, &mut all_materials);
+        let mut ctx = EmitCtx {
+            materials_offset: ins_mat_off,
+            materials: &ins.materials,
+            hide_patterns: &csp.hide_all,
+            out_meshes: &mut out_meshes,
+            bin_buf: &mut bin_buf,
+            bbox: &mut bbox,
+            has_bbox: &mut has_bbox,
+            tri_count: &mut tri_count,
+        };
+        emit_node(&ins.root, world, &mut ctx);
+    }
+
+    if out_meshes.is_empty() {
+        bail!("no renderable meshes in {}", primary_name);
+    }
+
+    // Keep only textures actually referenced by emitted meshes so RAM stays lean.
+    let used_mats: BTreeSet<usize> = out_meshes.iter().map(|m| m.mat).collect();
+    let mut used_textures: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut collect_tex = |tname: &str| {
+        if used_textures.contains_key(tname) {
+            return;
+        }
+        if let Some(bytes) = tex_pool.get(tname) {
+            used_textures.insert(tname.to_string(), bytes.clone());
+        } else {
+            let fallback = car_dir.join("texture").join(tname);
+            if let Ok(bytes) = fs::read(&fallback) {
+                used_textures.insert(tname.to_string(), bytes);
+            }
+        }
+    };
+    for mat_idx in used_mats {
+        if let Some(m) = all_materials.get(mat_idx) {
+            if let Some(ref s) = m.diffuse_tex { collect_tex(s); }
+            if let Some(ref s) = m.detail_tex { collect_tex(s); }
+            if let Some(ref s) = m.maps_tex { collect_tex(s); }
+            if let Some(ref s) = m.normal_tex { collect_tex(s); }
+        }
+    }
+
+    let header = OutHeader { bbox, materials: all_materials, meshes: out_meshes };
+    let header_bytes = serde_json::to_vec(&header)?;
+    let pad = (4 - (header_bytes.len() % 4)) % 4;
+    let mut payload = Vec::with_capacity(4 + header_bytes.len() + pad + bin_buf.len());
+    payload.extend_from_slice(&((header_bytes.len() + pad) as u32).to_le_bytes());
+    payload.extend_from_slice(&header_bytes);
+    payload.resize(payload.len() + pad, b' ');
+    payload.extend_from_slice(&bin_buf);
+
+    Ok(BuiltShowroomCar {
+        payload,
+        textures: used_textures,
+        mesh_count: header.meshes.len(),
+        tri_count,
+    })
+}
+
+// ------------------------------------------------------------------ tests
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn push_str(buf: &mut Vec<u8>, s: &str) {
+        buf.extend_from_slice(&(s.len() as i32).to_le_bytes());
+        buf.extend_from_slice(s.as_bytes());
+    }
+
+    fn make_synthetic_kn5(mesh_name: &str, mat_name: &str, tex_name: &str) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(b"sc6969");
+        b.extend_from_slice(&5i32.to_le_bytes()); // v5
+        // 1 texture
+        b.extend_from_slice(&1i32.to_le_bytes());
+        b.extend_from_slice(&1i32.to_le_bytes());
+        push_str(&mut b, tex_name);
+        let tex_bytes = b"DDS_FAKE";
+        b.extend_from_slice(&(tex_bytes.len() as u32).to_le_bytes());
+        b.extend_from_slice(tex_bytes);
+        // 1 material
+        b.extend_from_slice(&1i32.to_le_bytes());
+        push_str(&mut b, mat_name);
+        push_str(&mut b, "ksPerPixelMultiMap");
+        b.push(0); // blend
+        b.push(0); // alpha_tested
+        b.extend_from_slice(&0i32.to_le_bytes()); // depth_mode
+        b.extend_from_slice(&1i32.to_le_bytes()); // 1 prop
+        push_str(&mut b, "ksDiffuse");
+        b.extend_from_slice(&0.75f32.to_le_bytes());
+        b.extend_from_slice(&[0u8; 36]); // v2+v3+v4
+        b.extend_from_slice(&1i32.to_le_bytes()); // 1 tex map
+        push_str(&mut b, "txDiffuse");
+        b.extend_from_slice(&0i32.to_le_bytes());
+        push_str(&mut b, tex_name);
+        // root dummy node (1 child)
+        b.extend_from_slice(&1i32.to_le_bytes());
+        push_str(&mut b, "ROOT");
+        b.extend_from_slice(&1i32.to_le_bytes());
+        b.push(1);
+        for f in IDENTITY {
+            b.extend_from_slice(&f.to_le_bytes());
+        }
+        // child mesh node (3 verts, 3 indices)
+        b.extend_from_slice(&2i32.to_le_bytes());
+        push_str(&mut b, mesh_name);
+        b.extend_from_slice(&0i32.to_le_bytes());
+        b.push(1); // active
+        b.extend_from_slice(&[1, 1, 0]); // cast_shadow, is_visible, is_transparent
+        b.extend_from_slice(&3i32.to_le_bytes()); // 3 verts
+        for v in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+            for f in [v[0], v[1], v[2], 0.0, 0.0, 1.0, 0.5, 0.5, 1.0, 0.0, 0.0] {
+                b.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        b.extend_from_slice(&3i32.to_le_bytes()); // 3 indices
+        for idx in [0u16, 1, 2] {
+            b.extend_from_slice(&idx.to_le_bytes());
+        }
+        b.extend_from_slice(&0u32.to_le_bytes()); // mat_id
+        b.extend_from_slice(&0u32.to_le_bytes()); // layer
+        b.extend_from_slice(&0.0f32.to_le_bytes()); // lod_in
+        b.extend_from_slice(&0.0f32.to_le_bytes()); // lod_out
+        b.extend_from_slice(&[0u8; 16]); // bsphere
+        b.push(1); // is_renderable
+        b
+    }
+
+    #[test]
+    fn csp_wildcard_matches_prefix_and_glob() {
+        assert!(csp_match("RIM_LF?", "RIM_LF"));
+        assert!(csp_match("RIM_LF?", "RIM_LF_INNER_MESH"));
+        assert!(csp_match("TYRE_RF?", "TYRE_RF_MESH"));
+        assert!(!csp_match("RIM_LF?", "RIM_RF_MESH"));
+        assert!(csp_match("*767b*", "gcp_mazda_767B.kn5"));
+    }
+
+    #[test]
+    fn synthetic_kn5_and_ext_config_hide_insert_and_shader_override_work() {
+        let tmp = std::env::temp_dir().join(format!("corsa_kn5_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let car_dir = tmp.join("content/cars/test_car");
+        fs::create_dir_all(car_dir.join("extension")).unwrap();
+        fs::create_dir_all(car_dir.join("skins/gold_skin")).unwrap();
+
+        fs::write(car_dir.join("test_car.kn5"), make_synthetic_kn5("RIM_LF_OLD", "MAT_BASE", "base.dds")).unwrap();
+        fs::write(car_dir.join("extension/new_wheel.kn5"), make_synthetic_kn5("GCP_BR_RIM", "gcp_br_rims", "orig_rim.dds")).unwrap();
+        fs::write(car_dir.join("extension/gold_rim.png"), b"PNG_GOLD").unwrap();
+        fs::write(
+            car_dir.join("extension/ext_config.ini"),
+            "[MODEL_REPLACEMENT_...]\nFILE = test_car.kn5\nSKINS = gold_skin\nHIDE = RIM_LF?\n\n\
+             [MODEL_REPLACEMENT_...]\nFILE = test_car.kn5\nSKINS = gold_skin\nINSERT = new_wheel.kn5\nINSERT_IN = ROOT\nOFFSET = 1, 2, 3\n\n\
+             [SHADER_REPLACEMENT_...]\nMATERIALS = gcp_br_rims\nRESOURCE_0 = txDiffuse\nRESOURCE_FILE_0 = gold_rim.png\n",
+        )
+        .unwrap();
+
+        let built = build_showroom_car(&tmp, "test_car", "gold_skin").unwrap();
+        assert_eq!(built.mesh_count, 1);
+        assert_eq!(built.tri_count, 1);
+        assert_eq!(built.textures.get("gold_rim.png").map(|v| v.as_slice()), Some(&b"PNG_GOLD"[..]));
+        // Parse header back to confirm hidden mesh is gone and inserted mesh is present
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        assert_eq!(hdr["meshes"][0]["name"], "GCP_BR_RIM");
+        // Verify OFFSET = 1, 2, 3 shifted vertex 0 from (0,0,0) to (1,2,3)
+        let bin = &built.payload[4 + hlen..];
+        let x = f32::from_le_bytes(bin[0..4].try_into().unwrap());
+        let y = f32::from_le_bytes(bin[4..8].try_into().unwrap());
+        let z = f32::from_le_bytes(bin[8..12].try_into().unwrap());
+        assert!((x - 1.0).abs() < 1e-5 && (y - 2.0).abs() < 1e-5 && (z - 3.0).abs() < 1e-5);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn real_mazda_767b_applies_csp_roof_scoop_bbs_wheels_gold_rims_and_hides_cover() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/gcp_mazda_767B/gcp_mazda_767B.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "gcp_mazda_767B", "brasil_edition_55").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let names: Vec<&str> = hdr["meshes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["name"].as_str())
+            .collect();
+        assert!(names.contains(&"GCP_767B_ROOF_SCOOP_OUTER"), "roof scoop missing");
+        let bbs_count = names.iter().filter(|&&n| n == "GCP_BR_RIM").count();
+        assert_eq!(bbs_count, 4, "expected 4 BBS rims, got {bbs_count}");
+        assert!(!names.contains(&"RIM_LF_INNER_MESH"), "front aero cover should be hidden");
+        assert!(!names.contains(&"RIM_RF_INNER_MESH"), "front aero cover should be hidden");
+        assert!(!names.contains(&"GCP_BR_COVER"), "skin ext_config should hide GCP_BR_COVER");
+        assert!(!names.iter().any(|n| n.to_ascii_uppercase().contains("_BLUR")), "blur meshes should be hidden");
+        assert!(built.textures.contains_key("gcp_bbs_rims_gold_match.png"), "gold rim texture missing");
+        let skin_chassi = fs::read(ac.join("content/cars/gcp_mazda_767B/skins/brasil_edition_55/chassi_787b.dds")).unwrap();
+        assert_eq!(built.textures.get("chassi_787b.dds"), Some(&skin_chassi), "skin livery override not applied");
+        let bbox = hdr["bbox"].as_array().unwrap();
+        let width = bbox[3].as_f64().unwrap() - bbox[0].as_f64().unwrap();
+        let height = bbox[4].as_f64().unwrap() - bbox[1].as_f64().unwrap();
+        let length = bbox[5].as_f64().unwrap() - bbox[2].as_f64().unwrap();
+        assert!(width > 1.5 && width < 2.6, "unexpected width {width}");
+        assert!(height > 0.8 && height < 1.8, "unexpected height {height}");
+        assert!(length > 3.8 && length < 5.5, "unexpected length {length}");
+        eprintln!(
+            "Mazda 767B OK: {} meshes, {} tris, {} textures, payload {:.2} MB, bbox {:.2}x{:.2}x{:.2}m",
+            built.mesh_count,
+            built.tri_count,
+            built.textures.len(),
+            built.payload.len() as f64 / (1024.0 * 1024.0),
+            width,
+            height,
+            length
+        );
+    }
+
+    #[test]
+    fn real_rx_vision_gt3_applies_multimap_detail_skin_texture() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/hmrzk_mazda_rx_vision_gt3/hmrzk_mazda_rx_vision_gt3.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "hmrzk_mazda_rx_vision_gt3", "00_soul_red_metallic").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let body = hdr["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == "EXT_BODY")
+            .expect("EXT_BODY material missing");
+        assert!(body["use_detail"].as_f64().unwrap() >= 1.0);
+        assert_eq!(body["detail_tex"].as_str(), Some("metal_detail.dds"));
+        assert_eq!(body["maps_tex"].as_str(), Some("ext_bodyao_diff.dds"));
+        let skin_detail = fs::read(ac.join("content/cars/hmrzk_mazda_rx_vision_gt3/skins/00_soul_red_metallic/metal_detail.dds")).unwrap();
+        assert_eq!(built.textures.get("metal_detail.dds"), Some(&skin_detail), "skin metal_detail.dds not applied");
+    }
+
+    #[test]
+    fn csp_repeated_prop_ellipsis_meshes_and_shader_override_work() {
+        let tmp = std::env::temp_dir().join(format!("corsa_kn5_sh_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let car_dir = tmp.join("content/cars/sh_car");
+        fs::create_dir_all(car_dir.join("extension")).unwrap();
+        fs::write(car_dir.join("sh_car.kn5"), make_synthetic_kn5("BODY_PANEL", "MAT_BODY", "body.dds")).unwrap();
+        fs::write(
+            car_dir.join("extension/ext_config.ini"),
+            "[SHADER_REPLACEMENT_...]\nMESHES = BODY_PANEL\nSHADER = ksWindscreen\n\
+             PROP_... = fresnelEXP, 3.2\nPROP_... = extColoredReflection, 0.8\n\
+             PROP_... = extExtraSharpLocalReflections, 1.0\nPROP_... = diffuseMult, 1.35\n",
+        )
+        .unwrap();
+        let built = build_showroom_car(&tmp, "sh_car", "").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let m_idx = hdr["meshes"][0]["mat"].as_u64().unwrap() as usize;
+        let mat = &hdr["materials"][m_idx];
+        assert_eq!(mat["shader"], "ksWindscreen");
+        assert_eq!(mat["kind"], "glass");
+        assert!((mat["fresnel_exp"].as_f64().unwrap() - 3.2).abs() < 1e-4);
+        assert!((mat["colored_refl"].as_f64().unwrap() - 0.8).abs() < 1e-4);
+        assert!((mat["extra_sharp_refl"].as_f64().unwrap() - 1.0).abs() < 1e-4);
+        assert!((mat["uv_mult"].as_f64().unwrap() - 1.0).abs() < 1e-4);
+        assert_eq!(hdr["meshes"][0]["transparent"], true);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn real_is_additive_cars_render_opaque_not_xray_ghosts() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        for (car_id, mat_needle) in [
+            ("1968_dodge_dart_hood_scoop", "car_Paint_1"),
+            ("dodge_ram_1500", "EXT_CARPAINT"),
+            ("GCP_bg_mercedes_amg_one", "carpaint1"),
+        ] {
+            if !ac.join("content/cars").join(car_id).is_dir() {
+                continue;
+            }
+            let built = build_showroom_car(ac, car_id, "").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let mats = hdr["materials"].as_array().unwrap();
+            let meshes = hdr["meshes"].as_array().unwrap();
+            let body_meshes: Vec<_> = meshes
+                .iter()
+                .filter(|m| {
+                    let mid = m["mat"].as_u64().unwrap() as usize;
+                    mats.get(mid)
+                        .and_then(|mt| mt["name"].as_str())
+                        .map(|n| n.eq_ignore_ascii_case(mat_needle))
+                        .unwrap_or(false)
+                })
+                .collect();
+            assert!(!body_meshes.is_empty(), "{car_id}: expected body meshes for {mat_needle}");
+            for m in body_meshes {
+                assert_eq!(m["transparent"], false, "{car_id}: {mat_needle} must be opaque, not transparent");
+            }
+        }
+    }
+}

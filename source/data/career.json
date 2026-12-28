@@ -1,0 +1,1349 @@
+{
+ "start_year": 2026,
+ "points": [
+  25,
+  18,
+  15,
+  12,
+  10,
+  8,
+  6,
+  4,
+  2,
+  1
+ ],
+ "scoring": {
+  "w_champ": 0.4,
+  "w_races": 0.25,
+  "w_quali": 0.1,
+  "w_clean": 0.15,
+  "champion_bonus": 10,
+  "fired_below": 35,
+  "advance_from": 60,
+  "top_from": 75,
+  "cuts_zero_at": 4,
+  "w_teammate": 0.1
+ },
+ "series": [
+  {
+   "id": "abarth_cup",
+   "name": "Abarth Cup",
+   "path": "entry",
+   "tier": 0,
+   "groups": [
+    {
+     "name": "Cup",
+     "teams": 6,
+     "entries": 2,
+     "cars": [
+      "ks_abarth500_assetto_corse"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "ks_vallelunga",
+     "layout": "classic_circuit"
+    },
+    {
+     "track": "magione"
+    },
+    {
+     "track": "ks_brands_hatch",
+     "layout": "indy"
+    },
+    {
+     "track": "rt_oulton_park",
+     "layout": "international"
+    },
+    {
+     "track": "cadwell_park",
+     "layout": "fullcircuit"
+    },
+    {
+     "track": "ks_zandvoort"
+    }
+   ],
+   "entry": true,
+   "ai_level": 85,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "formula4",
+     "kind": "choice",
+     "min_score": 40
+    },
+    {
+     "to": "indy",
+     "kind": "choice",
+     "min_score": 40
+    },
+    {
+     "to": "nascar",
+     "kind": "choice",
+     "min_score": 40
+    },
+    {
+     "to": "stock_copa",
+     "kind": "choice",
+     "min_score": 40
+    },
+    {
+     "to": "touring_erc",
+     "kind": "choice",
+     "min_score": 40
+    },
+    {
+     "to": "tcr",
+     "kind": "choice",
+     "min_score": 40
+    }
+   ],
+   "short": "ABARTH"
+  },
+  {
+   "id": "gr86_cup",
+   "name": "GR86 Cup",
+   "path": "entry",
+   "tier": 0,
+   "groups": [
+    {
+     "name": "Cup",
+     "teams": 6,
+     "entries": 2,
+     "cars": [
+      "toyota_gr86_2022"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "rt_misano"
+    },
+    {
+     "track": "ks_vallelunga",
+     "layout": "classic_circuit"
+    },
+    {
+     "track": "magione"
+    },
+    {
+     "track": "ks_zandvoort"
+    },
+    {
+     "track": "rt_oulton_park",
+     "layout": "international"
+    },
+    {
+     "track": "cadwell_park",
+     "layout": "fullcircuit"
+    }
+   ],
+   "entry": true,
+   "ai_level": 85,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "formula4",
+     "kind": "choice",
+     "min_score": 40
+    },
+    {
+     "to": "indy",
+     "kind": "choice",
+     "min_score": 40
+    },
+    {
+     "to": "nascar",
+     "kind": "choice",
+     "min_score": 40
+    },
+    {
+     "to": "stock_copa",
+     "kind": "choice",
+     "min_score": 40
+    },
+    {
+     "to": "touring_erc",
+     "kind": "choice",
+     "min_score": 40
+    },
+    {
+     "to": "tcr",
+     "kind": "choice",
+     "min_score": 40
+    }
+   ],
+   "short": "GR86"
+  },
+  {
+   "id": "formula4",
+   "name": "Formula 4",
+   "path": "formulas",
+   "tier": 1,
+   "groups": [
+    {
+     "name": "F4",
+     "teams": 6,
+     "entries": 2,
+     "cars": [
+      "rss_formula_rss_4_2024"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "ks_vallelunga",
+     "layout": "classic_circuit"
+    },
+    {
+     "track": "magione"
+    },
+    {
+     "track": "rt_misano"
+    },
+    {
+     "track": "ks_zandvoort"
+    },
+    {
+     "track": "cadwell_park",
+     "layout": "fullcircuit"
+    },
+    {
+     "track": "rt_oulton_park",
+     "layout": "international"
+    }
+   ],
+   "ai_level": 88,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "formula3",
+     "kind": "promotion"
+    }
+   ],
+   "short": "F4",
+   "shared_livery": true
+  },
+  {
+   "id": "formula3",
+   "name": "Formula 3",
+   "path": "formulas",
+   "tier": 2,
+   "groups": [
+    {
+     "name": "F3",
+     "teams": 10,
+     "entries": 2, "team_names": ["ART Grand Prix", "Campos Racing", "DAMS Lucas Oil", "Hitech TGR", "MP Motorsport", "Prema Racing", "Rodin Motorsport", "Trident", "Van Amersfoort Racing", "AIX Racing"],
+     "cars": [
+      "rss_formula_rss_3_v6_2026"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "ks_red_bull_ring",
+     "layout": "layout_gp"
+    },
+    {
+     "track": "acu_hungaroring"
+    },
+    {
+     "track": "mugello"
+    },
+    {
+     "track": "imola"
+    },
+    {
+     "track": "ks_barcelona",
+     "layout": "layout_gp"
+    },
+    {
+     "track": "spa"
+    }
+   ],
+   "ai_level": 90,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "formula2",
+     "kind": "promotion"
+    }
+   ],
+   "rebuild_to": "formula4",
+   "short": "F3",
+   "shared_livery": true
+  },
+  {
+   "id": "formula2",
+   "name": "Formula 2",
+   "path": "formulas",
+   "tier": 3,
+   "groups": [
+    {
+     "name": "F2",
+     "teams": 11,
+     "entries": 2, "team_names": ["ART Grand Prix", "Campos Racing", "DAMS Lucas Oil", "Hitech TGR", "Invicta Racing", "MP Motorsport", "Prema Racing", "Rodin Motorsport", "Trident", "Van Amersfoort Racing", "AIX Racing"],
+     "cars": [
+      "rss_formula_rss_2_v6_2024"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "bahrain_2020",
+     "layout": "gp"
+    },
+    {
+     "track": "jeddah21"
+    },
+    {
+     "track": "monza"
+    },
+    {
+     "track": "spa"
+    },
+    {
+     "track": "ks_silverstone",
+     "layout": "silverstone_f1_2024"
+    },
+    {
+     "track": "cota_2022",
+     "layout": "f1"
+    }
+   ],
+   "ai_level": 92,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "formula1",
+     "kind": "promotion"
+    }
+   ],
+   "rebuild_to": "formula3",
+   "short": "F2",
+   "shared_livery": true
+  },
+  {
+   "id": "formula1",
+   "name": "Formula 1",
+   "path": "formulas",
+   "tier": 4,
+   "groups": [
+    {
+     "name": "F1",
+     "teams": 11,
+     "entries": 2, "team_names": ["McLaren", "Ferrari", "Red Bull Racing", "Mercedes", "Aston Martin", "Alpine", "Williams", "Racing Bulls", "Haas", "Audi", "Cadillac"],
+     "cars": [
+      "rss_formula_hybrid_2026"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "bahrain_2020",
+     "layout": "gp"
+    },
+    {
+     "track": "jeddah21"
+    },
+    {
+     "track": "melbourne22"
+    },
+    {
+     "track": "baku_2022"
+    },
+    {
+     "track": "miami_f1"
+    },
+    {
+     "track": "monaco_gp21"
+    },
+    {
+     "track": "ks_barcelona",
+     "layout": "layout_gp_2025"
+    },
+    {
+     "track": "ks_silverstone",
+     "layout": "silverstone_f1_2025"
+    },
+    {
+     "track": "spa"
+    },
+    {
+     "track": "monza"
+    },
+    {
+     "track": "vhe_interlagos"
+    },
+    {
+     "track": "chq_abu_dhabi_2024"
+    }
+   ],
+   "ai_level": 94,
+   "ai_aggression": 10,
+   "rebuild_to": "formula2",
+   "short": "F1",
+   "shared_livery": true
+  },
+  {
+   "id": "indy",
+   "name": "Indy Series",
+   "path": "indy",
+   "tier": 1,
+   "groups": [
+    {
+     "name": "Indy",
+     "teams": 6,
+     "entries": 2,
+     "cars": [
+      "vrc_formula_na_2021_road"
+     ],
+     "variants": {
+      "oval": "vrc_formula_na_2021_oval",
+      "short": "vrc_formula_na_2021_short"
+     }
+    }
+   ],
+   "calendar": [
+    {
+     "track": "cota_2022",
+     "layout": "f1"
+    },
+    {
+     "track": "lilski_road_america"
+    },
+    {
+     "track": "sonoma",
+     "layout": "indy"
+    },
+    {
+     "track": "ks_laguna_seca"
+    },
+    {
+     "track": "rt_daytona",
+     "layout": "tri-oval",
+     "kit": "oval"
+    },
+    {
+     "track": "mdd_jacarepagua",
+     "layout": "layout_oval",
+     "kit": "short"
+    }
+   ],
+   "ai_level": 88,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "formula2",
+     "kind": "crossover",
+     "max_pos": 1
+    },
+    {
+     "to": "endurance",
+     "kind": "crossover",
+     "group": "Hypercar",
+     "max_pos": 1
+    }
+   ],
+   "short": "INDY",
+   "shared_livery": true
+  },
+  {
+   "id": "nascar",
+   "name": "NASCAR Road Series",
+   "path": "nascar",
+   "tier": 1,
+   "groups": [
+    {
+     "name": "NASCAR",
+     "teams": 6,
+     "entries": 2,
+     "cars": [
+      "rss_hyperion_2020"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "sonoma",
+     "layout": "nascar"
+    },
+    {
+     "track": "lilski_watkins_glen",
+     "layout": "short"
+    },
+    {
+     "track": "lilski_road_america"
+    },
+    {
+     "track": "jr_road_atlanta_2022",
+     "layout": "full"
+    },
+    {
+     "track": "vir",
+     "layout": "full course"
+    },
+    {
+     "track": "ks_laguna_seca"
+    }
+   ],
+   "ai_level": 88,
+   "ai_aggression": 10,
+   "short": "NSR",
+   "shared_livery": true
+  },
+  {
+   "id": "stock_copa",
+   "name": "Copa Montana",
+   "path": "stock",
+   "tier": 1,
+   "groups": [
+    {
+     "name": "Copa",
+     "teams": 6,
+     "entries": 2,
+     "cars": [
+      "ib13_copa_montana"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "vhe_interlagos"
+    },
+    {
+     "track": "vhe_cascavel"
+    },
+    {
+     "track": "vhe_londrina",
+     "layout": "standard"
+    },
+    {
+     "track": "mdd_jacarepagua",
+     "layout": "layout_gp"
+    }
+   ],
+   "ai_level": 88,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "stock_2026",
+     "kind": "promotion"
+    }
+   ],
+   "short": "COPA"
+  },
+  {
+   "id": "stock_2026",
+   "name": "Stock Car 2026",
+   "path": "stock",
+   "tier": 2,
+   "groups": [
+    {
+     "name": "Stock",
+     "teams": 6,
+     "entries": 2,
+     "cars": [
+      "stockcar_corolla_2026",
+      "stockcar_eclipse_2026",
+      "stockcar_tracker_2026"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "vhe_interlagos"
+    },
+    {
+     "track": "vhe_cascavel"
+    },
+    {
+     "track": "vhe_londrina",
+     "layout": "standard"
+    },
+    {
+     "track": "mdd_jacarepagua",
+     "layout": "layout_gp"
+    }
+   ],
+   "ai_level": 90,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "endurance",
+     "kind": "crossover",
+     "group": "GT-M",
+     "max_pos": 3
+    }
+   ],
+   "rebuild_to": "stock_copa",
+   "short": "SC26",
+   "shared_livery": true
+  },
+  {
+   "id": "touring_erc",
+   "name": "Touring 90s",
+   "path": "touring",
+   "tier": 1,
+   "groups": [
+    {
+     "name": "Touring",
+     "teams": 6,
+     "entries": 2,
+     "cars": [
+      "vrc_erc_1994_vokker",
+      "vrc_erc_1997_beamer",
+      "vrc_erc_1998_alfio",
+      "vrc_erc_1998_auriel",
+      "vrc_erc_1998_pageau",
+      "vrc_erc_1999_fortix",
+      "vrc_erc_1999_gojira",
+      "vrc_erc_1999_renoir",
+      "vrc_erc_1999_vorax"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "ks_brands_hatch",
+     "layout": "gp"
+    },
+    {
+     "track": "rj_doningtonpark2023",
+     "layout": "gp"
+    },
+    {
+     "track": "rt_oulton_park",
+     "layout": "international"
+    },
+    {
+     "track": "cadwell_park",
+     "layout": "fullcircuit"
+    },
+    {
+     "track": "rt_zolder"
+    },
+    {
+     "track": "ks_zandvoort"
+    },
+    {
+     "track": "magnycours_1992",
+     "layout": "1992"
+    }
+   ],
+   "ai_level": 88,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "tcr",
+     "kind": "crossover",
+     "max_pos": 3
+    }
+   ],
+   "short": "90s",
+   "shared_livery": true
+  },
+  {
+   "id": "tcr",
+   "name": "TCR 2024",
+   "path": "gt",
+   "tier": 1,
+   "groups": [
+    {
+     "name": "TCR",
+     "teams": 6,
+     "entries": 2,
+     "cars": [
+      "fw_audi_rs3_tcr_2024",
+      "fw_cupra_tcr_2024",
+      "fw_elantra_tcr_2024"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "ks_nurburgring",
+     "layout": "layout_gp_a"
+    },
+    {
+     "track": "rt_misano"
+    },
+    {
+     "track": "ks_vallelunga",
+     "layout": "classic_circuit"
+    },
+    {
+     "track": "estoril_2021",
+     "layout": "estoril_gp"
+    },
+    {
+     "track": "rt_suzuka",
+     "layout": "suzukagp"
+    },
+    {
+     "track": "ks_zandvoort"
+    }
+   ],
+   "ai_level": 88,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "gt3",
+     "kind": "promotion"
+    }
+   ],
+   "short": "TCR",
+   "shared_livery": true
+  },
+  {
+   "id": "gt3",
+   "name": "GT3",
+   "path": "gt",
+   "tier": 2,
+   "groups": [
+    {
+     "name": "GT3",
+     "teams": 6,
+     "entries": 2,
+     "cars_tags": [
+      "FIA GT3"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "spa"
+    },
+    {
+     "track": "monza"
+    },
+    {
+     "track": "ks_nordschleife",
+     "layout": "nordschleife"
+    },
+    {
+     "track": "rt_suzuka",
+     "layout": "suzukagp"
+    },
+    {
+     "track": "rt_bathurst"
+    },
+    {
+     "track": "ks_laguna_seca"
+    }
+   ],
+   "ai_level": 90,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "elms",
+     "kind": "promotion",
+     "group": "GT3"
+    }
+   ],
+   "rebuild_to": "tcr",
+   "short": "GT3",
+   "shared_livery": true
+  },
+  {
+   "id": "elms",
+   "name": "European Le Mans",
+   "path": "gt",
+   "tier": 3,
+   "groups": [
+    {
+     "name": "GT3",
+     "teams": 5,
+     "entries": 2,
+     "cars_tags": [
+      "ELMS",
+      "gt3"
+     ]
+    },
+    {
+     "name": "LMP3",
+     "teams": 3,
+     "entries": 2,
+     "cars": [
+      "urd_px320"
+     ]
+    },
+    {
+     "name": "LMP2",
+     "teams": 3,
+     "entries": 2,
+     "cars": [
+      "urd_loire07_21"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "ks_barcelona",
+     "layout": "layout_gp"
+    },
+    {
+     "track": "imola"
+    },
+    {
+     "track": "spa"
+    },
+    {
+     "track": "mugello"
+    },
+    {
+     "track": "algarve_portimao_2023"
+    },
+    {
+     "track": "ks_silverstone",
+     "layout": "gp"
+    }
+   ],
+   "ai_level": 92,
+   "ai_aggression": 10,
+   "exits": [
+    {
+     "to": "endurance",
+     "kind": "promotion",
+     "group": "GT-M",
+     "from_group": "GT3"
+    },
+    {
+     "to": "endurance",
+     "kind": "promotion",
+     "group": "Hypercar",
+     "from_group": "LMP2"
+    },
+    {
+     "to": "elms",
+     "kind": "promotion",
+     "group": "LMP2",
+     "from_group": "LMP3"
+    }
+   ],
+   "rebuild_to": "gt3",
+   "short": "ELMS",
+   "time_of_day": [
+    14.0,
+    17.0
+   ],
+   "shared_livery": true
+  },
+  {
+   "id": "endurance",
+   "name": "World Endurance",
+   "path": "gt",
+   "tier": 4,
+   "groups": [
+    {
+     "name": "Hypercar",
+     "teams": 5,
+     "entries": 2,
+     "cars": [
+      "vrc_pt_2024_arden",
+      "vrc_pt_2024_ferrenzo",
+      "rss_mph_bayer_hybrid_v8",
+      "rss_mph_callahan_v8",
+      "rss_mph_protech_p96_v8"
+     ]
+    },
+    {
+     "name": "GT-M",
+     "teams": 5,
+     "entries": 2,
+     "cars": [
+      "rss_gtm_adonis_v8_evo",
+      "rss_gtm_bayer_i6_evo",
+      "rss_gtm_cortex_v8",
+      "rss_gtm_furiano_96_v6",
+      "rss_gtm_hyperion_v8",
+      "rss_gtm_lanzo_v8",
+      "rss_gtm_lux_v8_evo",
+      "rss_gtm_macca_72_evo_v8",
+      "rss_gtm_mercer_v8",
+      "rss_gtm_protech_p92_f6"
+     ]
+    }
+   ],
+   "calendar": [
+    {
+     "track": "losail21"
+    },
+    {
+     "track": "imola"
+    },
+    {
+     "track": "spa"
+    },
+    {
+     "track": "lemans_2017",
+     "layout": "no_lights"
+    },
+    {
+     "track": "vhe_interlagos"
+    },
+    {
+     "track": "cota_2022",
+     "layout": "layout_wec_2024"
+    },
+    {
+     "track": "rt_fuji_speedway",
+     "layout": "layout_wec_2024"
+    },
+    {
+     "track": "bahrain_2020",
+     "layout": "endurance"
+    }
+   ],
+   "ai_level": 94,
+   "ai_aggression": 10,
+   "rebuild_to": "elms",
+   "short": "WEC",
+   "time_of_day": [
+    14.0,
+    17.0
+   ],
+   "shared_livery": true
+  }
+ ],
+ "weather": {
+  "allow_rain": true,
+  "time_of_day": [
+   12.0,
+   16.0
+  ],
+  "dry": [
+   {
+    "id": "clear",
+    "label": "Clear",
+    "cm_type": 15,
+    "name": "3_clear",
+    "weight": 30,
+    "temp_adj": 1,
+    "road_adj": 11
+   },
+   {
+    "id": "few_clouds",
+    "label": "Few clouds",
+    "cm_type": 16,
+    "name": "4_mid_clear",
+    "weight": 25,
+    "temp_adj": 0,
+    "road_adj": 8
+   },
+   {
+    "id": "scattered",
+    "label": "Scattered clouds",
+    "cm_type": 17,
+    "name": "5_light_clouds",
+    "weight": 20,
+    "temp_adj": 0,
+    "road_adj": 5
+   },
+   {
+    "id": "broken",
+    "label": "Broken clouds",
+    "cm_type": 18,
+    "name": "6_mid_clouds",
+    "weight": 15,
+    "temp_adj": -1,
+    "road_adj": 3
+   },
+   {
+    "id": "overcast",
+    "label": "Overcast",
+    "cm_type": 19,
+    "name": "7_heavy_clouds",
+    "weight": 10,
+    "temp_adj": -2,
+    "road_adj": 1
+   }
+  ],
+  "wet": [
+   {
+    "id": "drizzle",
+    "label": "Drizzle",
+    "cm_type": 4,
+    "name": "7_heavy_clouds",
+    "weight": 25,
+    "temp_adj": -3,
+    "road_adj": -1
+   },
+   {
+    "id": "light_rain",
+    "label": "Light rain",
+    "cm_type": 6,
+    "name": "7_heavy_clouds",
+    "weight": 45,
+    "temp_adj": -3,
+    "road_adj": -2
+   },
+   {
+    "id": "rain",
+    "label": "Rain",
+    "cm_type": 7,
+    "name": "7_heavy_clouds",
+    "weight": 30,
+    "temp_adj": -4,
+    "road_adj": -2
+   }
+  ],
+  "default_climate": {
+   "temp": [
+    14,
+    26
+   ],
+   "rain": 0.1
+  },
+  "climate": {
+   "spa": {
+    "temp": [
+     10,
+     22
+    ],
+    "rain": 0.35
+   },
+   "ks_zandvoort": {
+    "temp": [
+     11,
+     21
+    ],
+    "rain": 0.25
+   },
+   "ks_nurburgring": {
+    "temp": [
+     10,
+     23
+    ],
+    "rain": 0.3
+   },
+   "ks_nordschleife": {
+    "temp": [
+     9,
+     22
+    ],
+    "rain": 0.35
+   },
+   "ks_brands_hatch": {
+    "temp": [
+     10,
+     22
+    ],
+    "rain": 0.25
+   },
+   "rj_doningtonpark2023": {
+    "temp": [
+     10,
+     22
+    ],
+    "rain": 0.25
+   },
+   "rt_oulton_park": {
+    "temp": [
+     10,
+     21
+    ],
+    "rain": 0.28
+   },
+   "cadwell_park": {
+    "temp": [
+     10,
+     21
+    ],
+    "rain": 0.28
+   },
+   "ks_silverstone": {
+    "temp": [
+     10,
+     23
+    ],
+    "rain": 0.25
+   },
+   "magnycours_1992": {
+    "temp": [
+     13,
+     26
+    ],
+    "rain": 0.18
+   },
+   "monza": {
+    "temp": [
+     15,
+     29
+    ],
+    "rain": 0.12
+   },
+   "imola": {
+    "temp": [
+     14,
+     28
+    ],
+    "rain": 0.15
+   },
+   "mugello": {
+    "temp": [
+     16,
+     31
+    ],
+    "rain": 0.12
+   },
+   "ks_vallelunga": {
+    "temp": [
+     14,
+     29
+    ],
+    "rain": 0.1
+   },
+   "magione": {
+    "temp": [
+     15,
+     30
+    ],
+    "rain": 0.1
+   },
+   "rt_misano": {
+    "temp": [
+     17,
+     30
+    ],
+    "rain": 0.1
+   },
+   "ks_barcelona": {
+    "temp": [
+     14,
+     28
+    ],
+    "rain": 0.08
+   },
+   "algarve_portimao_2023": {
+    "temp": [
+     16,
+     29
+    ],
+    "rain": 0.07
+   },
+   "estoril_2021": {
+    "temp": [
+     15,
+     28
+    ],
+    "rain": 0.08
+   },
+   "ks_red_bull_ring": {
+    "temp": [
+     12,
+     27
+    ],
+    "rain": 0.22
+   },
+   "acu_hungaroring": {
+    "temp": [
+     19,
+     34
+    ],
+    "rain": 0.15
+   },
+   "bahrain_2020": {
+    "temp": [
+     22,
+     35
+    ],
+    "rain": 0
+   },
+   "jeddah21": {
+    "temp": [
+     24,
+     36
+    ],
+    "rain": 0
+   },
+   "losail21": {
+    "temp": [
+     24,
+     37
+    ],
+    "rain": 0
+   },
+   "chq_abu_dhabi_2024": {
+    "temp": [
+     24,
+     35
+    ],
+    "rain": 0
+   },
+   "melbourne22": {
+    "temp": [
+     13,
+     25
+    ],
+    "rain": 0.25
+   },
+   "baku_2022": {
+    "temp": [
+     18,
+     31
+    ],
+    "rain": 0.05
+   },
+   "miami_f1": {
+    "temp": [
+     24,
+     34
+    ],
+    "rain": 0.2
+   },
+   "monaco_gp21": {
+    "temp": [
+     16,
+     27
+    ],
+    "rain": 0.1
+   },
+   "singapore_2020": {
+    "temp": [
+     26,
+     33
+    ],
+    "rain": 0.35
+   },
+   "vhe_interlagos": {
+    "temp": [
+     16,
+     29
+    ],
+    "rain": 0.3
+   },
+   "lasvegas23": {
+    "temp": [
+     9,
+     21
+    ],
+    "rain": 0.02
+   },
+   "cota_2022": {
+    "temp": [
+     20,
+     33
+    ],
+    "rain": 0.12
+   },
+   "rt_suzuka": {
+    "temp": [
+     14,
+     28
+    ],
+    "rain": 0.3
+   },
+   "rt_fuji_speedway": {
+    "temp": [
+     14,
+     27
+    ],
+    "rain": 0.3
+   },
+   "sonoma": {
+    "temp": [
+     15,
+     28
+    ],
+    "rain": 0.05
+   },
+   "lilski_road_america": {
+    "temp": [
+     16,
+     29
+    ],
+    "rain": 0.22
+   },
+   "lilski_watkins_glen": {
+    "temp": [
+     16,
+     28
+    ],
+    "rain": 0.25
+   },
+   "jr_road_atlanta_2022": {
+    "temp": [
+     20,
+     33
+    ],
+    "rain": 0.2
+   },
+   "vir": {
+    "temp": [
+     19,
+     32
+    ],
+    "rain": 0.22
+   },
+   "ks_laguna_seca": {
+    "temp": [
+     14,
+     27
+    ],
+    "rain": 0.04
+   },
+   "rt_daytona": {
+    "temp": [
+     20,
+     31
+    ],
+    "rain": 0.15
+   },
+   "mdd_jacarepagua": {
+    "temp": [
+     22,
+     35
+    ],
+    "rain": 0.3
+   },
+   "vhe_cascavel": {
+    "temp": [
+     15,
+     28
+    ],
+    "rain": 0.28
+   },
+   "vhe_londrina": {
+    "temp": [
+     17,
+     31
+    ],
+    "rain": 0.25
+   },
+   "rt_zolder": {
+    "temp": [
+     12,
+     25
+    ],
+    "rain": 0.25
+   },
+   "lemans_2017": {
+    "temp": [
+     14,
+     27
+    ],
+    "rain": 0.25
+   },
+   "rt_bathurst": {
+    "temp": [
+     12,
+     25
+    ],
+    "rain": 0.15
+   }
+  }
+ },
+ "race": {
+  "target_minutes": 18,
+  "max_laps": 6,
+  "min_laps": 2
+ },
+ "ai": {
+  "spread": 20,
+  "jitter": 4,
+  "min": 40,
+  "max": 100
+ }
+}
