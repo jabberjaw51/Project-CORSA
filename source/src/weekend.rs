@@ -254,6 +254,18 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
         ini.set("WIND", "DIRECTION_DEG", wd % 360);
     }
 
+    let player_nat = template
+        .get("CAR_0", "NATIONALITY")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Brazil")
+        .to_string();
+    let player_ncode = template
+        .get("CAR_0", "NATION_CODE")
+        .map(|s| s.trim())
+        .filter(|s| s.len() == 3 && s.chars().all(|ch| ch.is_ascii_alphabetic()))
+        .map(|s| s.to_ascii_uppercase())
+        .unwrap_or_else(|| crate::catalog::iso_nation_code(&player_nat));
     ini.replace_section(
         "CAR_0",
         vec![
@@ -264,17 +276,17 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
             ("BALLAST", spec.player_ballast.min(500).to_string()),
             ("RESTRICTOR", spec.player_restrictor.min(100).to_string()),
             ("DRIVER_NAME", spec.player_name.clone()),
-            ("NATIONALITY", "Brazil".into()),
-            ("NATION_CODE", "BRA".into()),
+            ("NATIONALITY", player_nat),
+            ("NATION_CODE", player_ncode),
         ],
     );
     for (i, ai) in ai_list.iter().enumerate() {
-        let nat = if ai.nationality.trim().is_empty() { "Italy".to_string() } else { ai.nationality.trim().to_string() };
-        let ncode = crate::catalog::flag_candidates(&nat)
-            .into_iter()
-            .next()
-            .filter(|c| c.len() == 3 && c.chars().all(|ch| ch.is_ascii_uppercase()))
-            .unwrap_or_else(|| "ITA".to_string());
+        let nat = if ai.nationality.trim().is_empty() {
+            "Italy".to_string()
+        } else {
+            ai.nationality.trim().to_string()
+        };
+        let ncode = crate::catalog::iso_nation_code(&nat);
         ini.replace_section(
             &format!("CAR_{}", i + 1),
             vec![

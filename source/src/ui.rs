@@ -1985,8 +1985,12 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     let player_restrictor = (body["player_restrictor"].as_u64().unwrap_or(0) as u32).min(100);
     let sequential_skins = body["sequential_skins"].as_bool().unwrap_or(false);
     let ai_count = (body["ai_count"].as_u64().unwrap_or(11) as usize).min(511);
-    let ai_level = (body["ai_level"].as_u64().unwrap_or(92) as u32).clamp(70, 100);
-    let ai_aggression = (body["ai_aggression"].as_u64().unwrap_or(30) as u32).clamp(0, 100);
+    let ai_level_max = body["ai_level"].as_f64().unwrap_or(92.0).clamp(70.0, 100.0);
+    let ai_level_min = body["ai_level_min"].as_f64().unwrap_or(ai_level_max).clamp(70.0, ai_level_max);
+    let ai_level = ((ai_level_min + ai_level_max) * 0.5).round() as u32;
+    let ai_aggression_max = body["ai_aggression"].as_f64().unwrap_or(30.0).clamp(0.0, 100.0);
+    let ai_aggression_min = body["ai_aggression_min"].as_f64().unwrap_or(ai_aggression_max).clamp(0.0, ai_aggression_max);
+    let ai_aggression = ((ai_aggression_min + ai_aggression_max) * 0.5).round() as u32;
     let race_laps = (body["laps"].as_u64().unwrap_or(5) as u32).clamp(1, 200);
     let start_pos_req = body["starting_position"].as_u64().map(|v| v as u32);
     let penalties = body["penalties"].as_bool().unwrap_or(mode == crate::weekend::QuickMode::Race);
@@ -2093,6 +2097,14 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
             names.swap(i, j);
         }
 
+        const QUICK_AI_COUNTRIES: &[&str] = &[
+            "Brazil", "Italy", "Germany", "Great Britain", "France", "Japan", "United States",
+            "Spain", "Netherlands", "Belgium", "Australia", "Canada", "Switzerland", "Austria",
+            "Sweden", "Finland", "Denmark", "Norway", "Portugal", "Argentina", "Mexico", "Poland",
+            "Czech Republic", "South Africa", "New Zealand", "Ireland", "Hungary", "Colombia",
+            "Chile", "South Korea",
+        ];
+
         let mut skin_cache: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut skin_seq: BTreeMap<String, usize> = BTreeMap::new();
         for i in 0..effective_ai_count {
@@ -2113,20 +2125,35 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
                     }
                 }
             };
-            let spread = ((rng.next() % 7) as i32) - 3;
-            let lvl = entry.ai_level.unwrap_or_else(|| (ai_level as i32 + spread).clamp(70, 100) as u32);
+            // Sample AI level & aggression within the configured [min, max] range when entry is Auto.
+            let lvl = entry.ai_level.unwrap_or_else(|| {
+                let u = (rng.next() % 10001) as f64 / 10000.0;
+                (ai_level_min + (ai_level_max - ai_level_min) * u).round().clamp(70.0, 100.0) as u32
+            });
+            let aggr = entry.ai_aggression.unwrap_or_else(|| {
+                let u = (rng.next() % 10001) as f64 / 10000.0;
+                (ai_aggression_min + (ai_aggression_max - ai_aggression_min) * u).round().clamp(0.0, 100.0) as u32
+            });
             let name = entry.name.unwrap_or_else(|| {
                 if i < names.len() { names[i].to_string() } else { format!("Driver #{}", i + 1) }
             });
+            let is_random_nat = |s: &str| {
+                let l = s.trim().to_lowercase();
+                l.is_empty() || l == "random" || l == "randômico" || l == "randomico" || l == "aleatório" || l == "aleatorio"
+            };
+            let nationality = match entry.nationality.as_deref() {
+                Some(nat) if !is_random_nat(nat) => nat.trim().to_string(),
+                _ => QUICK_AI_COUNTRIES[(rng.next() as usize) % QUICK_AI_COUNTRIES.len()].to_string(),
+            };
             ai_entries.push(crate::weekend::AiEntry {
                 model: entry.car,
                 skin,
                 name,
-                nationality: entry.nationality.unwrap_or_default(),
+                nationality,
                 ballast: entry.ballast,
                 restrictor: entry.restrictor,
                 level: lvl,
-                aggression: entry.ai_aggression,
+                aggression: Some(aggr),
             });
         }
     }

@@ -792,6 +792,8 @@ a,code{color:#ffd23c}
 .qr-rslider .ticks{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;pointer-events:none}
 .qr-rslider .ticks i{width:1px;height:4px;background:rgba(255,255,255,.32);display:block}
 .qr-rslider .th{position:absolute;top:2px;width:11px;height:22px;transform:translateX(-50%);cursor:ew-resize;z-index:2;display:flex;align-items:center;justify-content:center}
+.qr-rslider .th.min{transform:translateX(calc(-50% - 5px));z-index:3}
+.qr-rslider .th.max{transform:translateX(calc(-50% + 5px));z-index:3}
 .qr-rslider .th.min::before,.qr-rslider .th.max::before{content:"";width:7px;height:20px;border:2px solid #cfd4dc;background:transparent;box-sizing:border-box}
 .qr-rslider .th.min::before{border-right:0}
 .qr-rslider .th.max::before{border-left:0}
@@ -7707,8 +7709,11 @@ const QR = {
   gridTotal: 15, // total cars on track (player + AI)
   startPos: 15, // 1..gridTotal, or 0 for random
   startPosRandom: false,
-  aiLevel: 92,
-  aiAggr: 30,
+  aiLevel: 95,
+  aiLevelMin: 91,
+  aiAggr: 50,
+  aiAggrMin: 30,
+  aiMinWasSaved: false,
   laps: 5,
   dragMatches: 3,
   practiceMin: 0,
@@ -7764,7 +7769,9 @@ function serializeQrState() {
     startPos: QR.startPos,
     startPosRandom: QR.startPosRandom,
     aiLevel: QR.aiLevel,
+    aiLevelMin: QR.aiLevelMin,
     aiAggr: QR.aiAggr,
+    aiAggrMin: QR.aiAggrMin,
     laps: QR.laps,
     dragMatches: QR.dragMatches,
     practiceMin: QR.practiceMin,
@@ -7827,7 +7834,16 @@ function restoreQrState(saved) {
   assignIf("startPos", (v) => typeof v === "number" && v >= 1);
   assignIf("startPosRandom", (v) => typeof v === "boolean");
   assignIf("aiLevel", (v) => typeof v === "number");
+  assignIf("aiLevelMin", (v) => typeof v === "number");
   assignIf("aiAggr", (v) => typeof v === "number");
+  assignIf("aiAggrMin", (v) => typeof v === "number");
+  QR.aiMinWasSaved = typeof saved.aiLevelMin === "number" || typeof saved.aiAggrMin === "number";
+  if (typeof saved.aiLevelMin !== "number") QR.aiLevelMin = QR.aiLevel;
+  if (typeof saved.aiAggrMin !== "number") QR.aiAggrMin = QR.aiAggr;
+  QR.aiLevel = Math.max(70, Math.min(100, QR.aiLevel));
+  QR.aiLevelMin = Math.max(70, Math.min(QR.aiLevel, QR.aiLevelMin));
+  QR.aiAggr = Math.max(0, Math.min(100, QR.aiAggr));
+  QR.aiAggrMin = Math.max(0, Math.min(QR.aiAggr, QR.aiAggrMin));
   assignIf("laps", (v) => typeof v === "number" && v >= 1);
   assignIf("practiceMin", (v) => typeof v === "number" && v >= 0);
   assignIf("qualiMin", (v) => typeof v === "number" && v >= 0);
@@ -8059,7 +8075,9 @@ async function openGridEditorModal() {
           sequential_skins: QR.sequentialSkins,
           opponents_number: Math.max(1, QR.gridTotal - 1),
           ai_level: QR.aiLevel,
+          ai_level_min: QR.aiLevelMin,
           ai_aggression: QR.aiAggr,
+          ai_aggression_min: QR.aiAggrMin,
           player_ballast: QR.playerBallast,
           player_restrictor: QR.playerRestrictor,
         });
@@ -8166,6 +8184,20 @@ async function openQuickRace() {
     if (QR.aiMode === "cm_preset" && (!QR.cmGrids || !QR.cmGrids.length)) {
       QR.aiMode = "same_class";
     }
+    if (!QR.aiMinWasSaved && QR.aiMode === "cm_preset" && QR.cmPresetName) {
+      const g = (QR.cmGrids || []).find((x) => x.name === QR.cmPresetName);
+      if (g) {
+        if (g.ai_level != null) {
+          QR.aiLevel = g.ai_level;
+          QR.aiLevelMin = g.ai_level_min != null ? Math.min(g.ai_level, g.ai_level_min) : g.ai_level;
+        }
+        if (g.ai_aggression != null) {
+          QR.aiAggr = g.ai_aggression;
+          QR.aiAggrMin = g.ai_aggression_min != null ? Math.min(g.ai_aggression, g.ai_aggression_min) : g.ai_aggression;
+        }
+        QR.aiMinWasSaved = true;
+      }
+    }
     render();
   } catch (e) {
     alert(e.message);
@@ -8179,6 +8211,15 @@ function fmtHour(h) {
 function fmtMult(v) {
   const n = Number(v) || 0;
   return (Math.abs(n - Math.round(n)) < 0.01 ? String(Math.round(n)) : n.toFixed(2).replace(/0$/, "")) + "×";
+}
+function fmtRangePct(minV, maxV) {
+  const lo = Math.min(minV, maxV), hi = Math.max(minV, maxV);
+  const mid = (lo + hi) * 0.5, half = (hi - lo) * 0.5;
+  const f1 = (x) => {
+    const r = Math.round(x * 10) / 10;
+    return Math.abs(r - Math.round(r)) < 0.05 ? String(Math.round(r)) : r.toFixed(1);
+  };
+  return half < 0.05 ? `${f1(mid)}%` : `${f1(mid)}±${f1(half)}%`;
 }
 
 function quickRaceScreen() {
@@ -8427,8 +8468,15 @@ function quickRaceScreen() {
             </div>
 
             <div class="qr-ctl">
-              <div class="qr-ctl-h"><span>${esc(t("qr_ai_level"))}</span><b id="qr-lvl-val">${QR.aiLevel}%</b></div>
-              <input type="range" id="qr-lvl" min="70" max="100" step="1" value="${QR.aiLevel}">
+              <div class="qr-ctl-h"><span>${esc(t("qr_ai_level"))}</span><b id="qr-lvl-val">${esc(fmtRangePct(QR.aiLevelMin, QR.aiLevel))}</b></div>
+              <div class="qr-rslider" id="qr-lvl-slider">
+                <div class="track"></div>
+                <div class="fill" id="qr-lvl-fill"></div>
+                <div class="th min" id="qr-lvl-min"></div>
+                <div class="th mid" id="qr-lvl-mid"></div>
+                <div class="th max" id="qr-lvl-max"></div>
+                <div class="ticks"><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
             </div>
             ${!isDrag ? `<div class="qr-ctl">
               <div class="qr-ctl-h">
@@ -8439,8 +8487,15 @@ function quickRaceScreen() {
             </div>` : `<div class="qr-ctl" style="justify-content:center"><span class="sub">${esc(t("qr_drag_note"))}</span></div>`}
 
             <div class="qr-ctl">
-              <div class="qr-ctl-h"><span>${esc(t("qr_ai_aggr"))}</span><b id="qr-aggr-val">${QR.aiAggr}%</b></div>
-              <input type="range" id="qr-aggr" min="0" max="100" step="1" value="${QR.aiAggr}">
+              <div class="qr-ctl-h"><span>${esc(t("qr_ai_aggr"))}</span><b id="qr-aggr-val">${esc(fmtRangePct(QR.aiAggrMin, QR.aiAggr))}</b></div>
+              <div class="qr-rslider" id="qr-aggr-slider">
+                <div class="track"></div>
+                <div class="fill" id="qr-aggr-fill"></div>
+                <div class="th min" id="qr-aggr-min"></div>
+                <div class="th mid" id="qr-aggr-mid"></div>
+                <div class="th max" id="qr-aggr-max"></div>
+                <div class="ticks"><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
             </div>
             ${QR.mode === "race" ? `<div class="qr-ctl">
               <div class="qr-ctl-h">
@@ -8639,8 +8694,14 @@ function wireQuickRace() {
       QR.oppScrollTop = 0;
       const g = (QR.cmGrids || []).find((x) => x.name === QR.cmPresetName);
       if (g) {
-        if (g.ai_level) QR.aiLevel = g.ai_level;
-        if (g.ai_aggression !== null && g.ai_aggression !== undefined) QR.aiAggr = g.ai_aggression;
+        if (g.ai_level != null) {
+          QR.aiLevel = g.ai_level;
+          QR.aiLevelMin = g.ai_level_min != null ? Math.min(g.ai_level, g.ai_level_min) : g.ai_level;
+        }
+        if (g.ai_aggression != null) {
+          QR.aiAggr = g.ai_aggression;
+          QR.aiAggrMin = g.ai_aggression_min != null ? Math.min(g.ai_aggression, g.ai_aggression_min) : g.ai_aggression;
+        }
       }
       syncQrWorkingEntries(true);
       QR.gridTotal = Math.max(1, (QR.workingEntries ? QR.workingEntries.length : 0) + 1);
@@ -8817,10 +8878,99 @@ function wireQuickRace() {
       saveQrStateDebounced();
     };
   }
-  const lvl = $("#qr-lvl");
-  if (lvl) lvl.oninput = () => { QR.aiLevel = +lvl.value; $("#qr-lvl-val").textContent = QR.aiLevel + "%"; saveQrStateDebounced(); };
-  const aggr = $("#qr-aggr");
-  if (aggr) aggr.oninput = () => { QR.aiAggr = +aggr.value; $("#qr-aggr-val").textContent = QR.aiAggr + "%"; saveQrStateDebounced(); };
+  const bindCmRangeSlider = ({ slider, thMin, thMid, thMax, fill, lbl, loBound, hiBound, step, get, set, fmt }) => {
+    if (!slider || !thMin || !thMid || !thMax || !fill) return;
+    const spanBound = hiBound - loBound;
+    const snap = (v) => Math.max(loBound, Math.min(hiBound, Math.round((v - loBound) / step) * step + loBound));
+    const paint = () => {
+      const [lo, hi] = get();
+      const p1 = ((lo - loBound) / spanBound) * 100;
+      const p2 = ((hi - loBound) / spanBound) * 100;
+      const pm = (p1 + p2) * 0.5;
+      thMin.style.left = p1 + "%";
+      thMax.style.left = p2 + "%";
+      thMid.style.left = pm + "%";
+      fill.style.left = p1 + "%";
+      fill.style.width = Math.max(0, p2 - p1) + "%";
+      if (lbl) lbl.textContent = fmt(lo, hi);
+    };
+    paint();
+    let mode = null, startX = 0, sMin = 0, sMax = 0;
+    const valAt = (clientX) => {
+      const r = slider.getBoundingClientRect();
+      return snap(loBound + ((clientX - r.left) / Math.max(1, r.width)) * spanBound);
+    };
+    slider.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const [curMin, curMax] = get();
+      if (e.target === thMin) mode = "min";
+      else if (e.target === thMax) mode = "max";
+      else if (e.target === thMid) mode = "mid";
+      else {
+        const v = valAt(e.clientX);
+        const dMin = Math.abs(v - curMin), dMax = Math.abs(v - curMax), dMid = Math.abs(v - (curMin + curMax) * 0.5);
+        mode = dMid <= dMin && dMid <= dMax ? "mid" : dMin <= dMax ? "min" : "max";
+      }
+      startX = e.clientX;
+      sMin = curMin;
+      sMax = curMax;
+      thMin.classList.toggle("act", mode === "min");
+      thMid.classList.toggle("act", mode === "mid");
+      thMax.classList.toggle("act", mode === "max");
+      try { slider.setPointerCapture(e.pointerId); } catch (_) {}
+      if (mode === "min") { set(Math.min(valAt(e.clientX), curMax), curMax); paint(); }
+      else if (mode === "max") { set(curMin, Math.max(valAt(e.clientX), curMin)); paint(); }
+    });
+    slider.addEventListener("pointermove", (e) => {
+      if (!mode) return;
+      const [curMin, curMax] = get();
+      if (mode === "min") {
+        set(Math.max(loBound, Math.min(valAt(e.clientX), curMax)), curMax);
+      } else if (mode === "max") {
+        set(curMin, Math.min(hiBound, Math.max(valAt(e.clientX), curMin)));
+      } else if (mode === "mid") {
+        const r = slider.getBoundingClientRect();
+        const rawDelta = ((e.clientX - startX) / Math.max(1, r.width)) * spanBound;
+        const delta = Math.round(rawDelta / step) * step;
+        const span = sMax - sMin;
+        const nMin = Math.max(loBound, Math.min(hiBound - span, Math.round((sMin + delta) * 10) / 10));
+        const nMax = Math.min(hiBound, Math.round((nMin + span) * 10) / 10);
+        set(nMin, nMax);
+      }
+      paint();
+    });
+    const endDrag = () => {
+      if (!mode) return;
+      mode = null;
+      thMin.classList.remove("act");
+      thMid.classList.remove("act");
+      thMax.classList.remove("act");
+      saveQrStateDebounced();
+    };
+    slider.addEventListener("pointerup", endDrag);
+    slider.addEventListener("pointercancel", endDrag);
+  };
+
+  bindCmRangeSlider({
+    slider: $("#qr-lvl-slider"),
+    thMin: $("#qr-lvl-min"), thMid: $("#qr-lvl-mid"), thMax: $("#qr-lvl-max"),
+    fill: $("#qr-lvl-fill"), lbl: $("#qr-lvl-val"),
+    loBound: 70, hiBound: 100, step: 0.2,
+    get: () => [QR.aiLevelMin, QR.aiLevel],
+    set: (lo, hi) => { QR.aiLevelMin = Math.round(lo * 10) / 10; QR.aiLevel = Math.round(hi * 10) / 10; QR.aiMinWasSaved = true; },
+    fmt: fmtRangePct,
+  });
+  bindCmRangeSlider({
+    slider: $("#qr-aggr-slider"),
+    thMin: $("#qr-aggr-min"), thMid: $("#qr-aggr-mid"), thMax: $("#qr-aggr-max"),
+    fill: $("#qr-aggr-fill"), lbl: $("#qr-aggr-val"),
+    loBound: 0, hiBound: 100, step: 0.2,
+    get: () => [QR.aiAggrMin, QR.aiAggr],
+    set: (lo, hi) => { QR.aiAggrMin = Math.round(lo * 10) / 10; QR.aiAggr = Math.round(hi * 10) / 10; QR.aiMinWasSaved = true; },
+    fmt: fmtRangePct,
+  });
+
   const pen = $("#qr-penalties"), jmp = $("#qr-jump");
   if (pen) pen.onchange = () => { QR.penalties = pen.checked; saveQrStateDebounced(); };
   if (jmp) jmp.onchange = () => { QR.jumpStartPenalty = +jmp.value; saveQrStateDebounced(); };
@@ -8833,75 +8983,15 @@ function wireQuickRace() {
   const tp = $("#qr-temp");
   if (tp) tp.oninput = () => { QR.temp = +tp.value; $("#qr-temp-val").textContent = QR.temp + "°C"; saveQrStateDebounced(); };
   // CM-style dual-range wind slider ([ | ]) + 16-direction interactive wind compass dial
-  const wSlider = $("#qr-wind-slider");
-  if (wSlider) {
-    const WMAX = 40;
-    const thMin = $("#qr-w-min"), thMid = $("#qr-w-mid"), thMax = $("#qr-w-max"), fill = $("#qr-wind-fill"), wLbl = $("#qr-wind-val");
-    const paintWind = () => {
-      const p1 = (QR.windMin / WMAX) * 100;
-      const p2 = (QR.windMax / WMAX) * 100;
-      const pm = (p1 + p2) * 0.5;
-      thMin.style.left = p1 + "%";
-      thMax.style.left = p2 + "%";
-      thMid.style.left = pm + "%";
-      fill.style.left = p1 + "%";
-      fill.style.width = Math.max(0, p2 - p1) + "%";
-      if (wLbl) wLbl.textContent = fmtWindText(QR.windMin, QR.windMax);
-    };
-    paintWind();
-    let mode = null, startX = 0, sMin = 0, sMax = 0;
-    const valAt = (clientX) => {
-      const r = wSlider.getBoundingClientRect();
-      return Math.max(0, Math.min(WMAX, Math.round(((clientX - r.left) / Math.max(1, r.width)) * WMAX * 2) / 2));
-    };
-    wSlider.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      if (e.target === thMin) mode = "min";
-      else if (e.target === thMax) mode = "max";
-      else if (e.target === thMid) mode = "mid";
-      else {
-        const v = valAt(e.clientX);
-        const dMin = Math.abs(v - QR.windMin), dMax = Math.abs(v - QR.windMax), dMid = Math.abs(v - (QR.windMin + QR.windMax) * 0.5);
-        mode = dMid <= dMin && dMid <= dMax ? "mid" : dMin <= dMax ? "min" : "max";
-      }
-      startX = e.clientX;
-      sMin = QR.windMin;
-      sMax = QR.windMax;
-      thMin.classList.toggle("act", mode === "min");
-      thMid.classList.toggle("act", mode === "mid");
-      thMax.classList.toggle("act", mode === "max");
-      try { wSlider.setPointerCapture(e.pointerId); } catch (_) {}
-      if (mode === "min") { QR.windMin = Math.min(valAt(e.clientX), QR.windMax); paintWind(); }
-      else if (mode === "max") { QR.windMax = Math.max(valAt(e.clientX), QR.windMin); paintWind(); }
-    });
-    wSlider.addEventListener("pointermove", (e) => {
-      if (!mode) return;
-      if (mode === "min") {
-        QR.windMin = Math.max(0, Math.min(valAt(e.clientX), QR.windMax));
-      } else if (mode === "max") {
-        QR.windMax = Math.min(WMAX, Math.max(valAt(e.clientX), QR.windMin));
-      } else if (mode === "mid") {
-        const r = wSlider.getBoundingClientRect();
-        const delta = Math.round(((e.clientX - startX) / Math.max(1, r.width)) * WMAX * 2) / 2;
-        const span = sMax - sMin;
-        const nMin = Math.max(0, Math.min(WMAX - span, sMin + delta));
-        QR.windMin = nMin;
-        QR.windMax = nMin + span;
-      }
-      paintWind();
-    });
-    const endW = () => {
-      if (!mode) return;
-      mode = null;
-      thMin.classList.remove("act");
-      thMid.classList.remove("act");
-      thMax.classList.remove("act");
-      saveQrStateDebounced();
-    };
-    wSlider.addEventListener("pointerup", endW);
-    wSlider.addEventListener("pointercancel", endW);
-  }
+  bindCmRangeSlider({
+    slider: $("#qr-wind-slider"),
+    thMin: $("#qr-w-min"), thMid: $("#qr-w-mid"), thMax: $("#qr-w-max"),
+    fill: $("#qr-wind-fill"), lbl: $("#qr-wind-val"),
+    loBound: 0, hiBound: 40, step: 0.5,
+    get: () => [QR.windMin, QR.windMax],
+    set: (lo, hi) => { QR.windMin = lo; QR.windMax = hi; },
+    fmt: fmtWindText,
+  });
   const dialWrap = $("#qr-wind-dial-wrap");
   if (dialWrap) {
     let dialDown = false;
@@ -8965,7 +9055,9 @@ async function startQuickRace() {
       ai_count: Math.max(0, QR.gridTotal - 1),
       starting_position: QR.mode === "race" ? (QR.startPosRandom ? 0 : Math.max(1, Math.min(QR.gridTotal, QR.startPos))) : null,
       ai_level: QR.aiLevel,
+      ai_level_min: QR.aiLevelMin,
       ai_aggression: QR.aiAggr,
+      ai_aggression_min: QR.aiAggrMin,
       laps: QR.laps,
       drag_matches: QR.dragMatches || 3,
       practice_min: QR.practiceMin,

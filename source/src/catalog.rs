@@ -1182,6 +1182,27 @@ pub fn flag_candidates(country: &str) -> Vec<String> {
     v
 }
 
+/// Returns the ISO 3166-1 alpha-3 code that Assetto Corsa's `content/gui/NationFlags/<CODE>.png`
+/// expects (e.g. "Germany" -> "DEU", "Netherlands" -> "NLD", "Brazil" -> "BRA").
+pub fn iso_nation_code(country: &str) -> String {
+    let clean = country.trim();
+    if clean.is_empty() {
+        return "ITA".to_string();
+    }
+    let key = clean.to_lowercase();
+    if let Some((_, codes)) = NATIONS.iter().find(|(n, codes)| {
+        n.to_lowercase() == key || codes.iter().any(|c| c.eq_ignore_ascii_case(clean))
+    }) {
+        if let Some(last) = codes.last() {
+            return (*last).to_string();
+        }
+    }
+    if clean.len() == 3 && clean.chars().all(|c| c.is_ascii_alphabetic()) {
+        return clean.to_ascii_uppercase();
+    }
+    "ITA".to_string()
+}
+
 /// Decompresses AcTools / Content Manager `.data` storage files (0x0b header + LZF stream),
 /// or passes plain UTF-8 text through unchanged.
 pub fn decompress_cm_storage(raw: &[u8]) -> Result<String, String> {
@@ -1749,8 +1770,10 @@ pub struct CmRaceGrid {
     pub total_count: usize,
     pub installed_count: usize,
     pub opponents_number: Option<usize>,
-    pub ai_level: Option<u32>,
-    pub ai_aggression: Option<u32>,
+    pub ai_level: Option<f64>,
+    pub ai_level_min: Option<f64>,
+    pub ai_aggression: Option<f64>,
+    pub ai_aggression_min: Option<f64>,
     pub sequential_skins: bool,
     pub player_ballast: u32,
     pub player_restrictor: u32,
@@ -1791,9 +1814,18 @@ pub fn parse_cm_race_grid(name: &str, text: &str, installed_cars: &std::collecti
             restrictor: d_res,
         });
     }
+    let round1 = |n: f64| (n * 10.0).round() / 10.0;
     let opponents_number = v.get("OpponentsNumber").and_then(|x| x.as_u64()).map(|n| n as usize);
-    let ai_level = v.get("AiLevel").and_then(|x| x.as_f64()).map(|n| n.round().clamp(70.0, 100.0) as u32);
-    let ai_aggression = v.get("AiAggression").and_then(|x| x.as_f64()).map(|n| n.round().clamp(0.0, 100.0) as u32);
+    let ai_level = v.get("AiLevel").and_then(|x| x.as_f64()).map(|n| round1(n.clamp(70.0, 100.0)));
+    let ai_level_min = v
+        .get("AiLevelMin")
+        .and_then(|x| x.as_f64())
+        .map(|n| round1(n.clamp(70.0, ai_level.unwrap_or(100.0))));
+    let ai_aggression = v.get("AiAggression").and_then(|x| x.as_f64()).map(|n| round1(n.clamp(0.0, 100.0)));
+    let ai_aggression_min = v
+        .get("AiAggressionMin")
+        .and_then(|x| x.as_f64())
+        .map(|n| round1(n.clamp(0.0, ai_aggression.unwrap_or(100.0))));
     let sequential_skins = v.get("SequentialSkins").and_then(|x| x.as_bool()).unwrap_or(false);
     let player_ballast = v.get("PlayerBallast").and_then(|x| x.as_u64()).map(|n| (n as u32).min(500)).unwrap_or(0);
     let player_restrictor = v.get("PlayerRestrictor").and_then(|x| x.as_u64()).map(|n| (n as u32).min(100)).unwrap_or(0);
@@ -1804,7 +1836,9 @@ pub fn parse_cm_race_grid(name: &str, text: &str, installed_cars: &std::collecti
         entries,
         opponents_number,
         ai_level,
+        ai_level_min,
         ai_aggression,
+        ai_aggression_min,
         sequential_skins,
         player_ballast,
         player_restrictor,
@@ -1875,8 +1909,14 @@ pub fn save_cm_race_grid(name: &str, body: &Value) -> Result<(), String> {
     if let Some(lvl) = body.get("ai_level").and_then(|x| x.as_f64()) {
         obj.insert("AiLevel".into(), serde_json::json!(lvl));
     }
+    if let Some(lvl_min) = body.get("ai_level_min").and_then(|x| x.as_f64()) {
+        obj.insert("AiLevelMin".into(), serde_json::json!(lvl_min));
+    }
     if let Some(agg) = body.get("ai_aggression").and_then(|x| x.as_f64()) {
         obj.insert("AiAggression".into(), serde_json::json!(agg));
+    }
+    if let Some(agg_min) = body.get("ai_aggression_min").and_then(|x| x.as_f64()) {
+        obj.insert("AiAggressionMin".into(), serde_json::json!(agg_min));
     }
     if let Some(pb) = body.get("player_ballast").and_then(|x| x.as_u64()) {
         obj.insert("PlayerBallast".into(), serde_json::json!(pb.min(500)));
@@ -2116,7 +2156,7 @@ mod tests {
 
     #[test]
     fn cm_race_grid_parser_keeps_installed_cars_and_matching_skins() {
-        let raw = r#"{"ModeId":"custom","CarIds":["car_a","missing_car","car_b"],"SkinIds":["skin_1","skin_x",null],"OpponentsNumber":15,"AiLevel":96.4,"AiAggression":80.0}"#;
+        let raw = r#"{"ModeId":"custom","CarIds":["car_a","missing_car","car_b"],"SkinIds":["skin_1","skin_x",null],"OpponentsNumber":15,"AiLevel":99.6,"AiLevelMin":97.0,"AiAggression":87.1,"AiAggressionMin":81.9}"#;
         let installed: std::collections::BTreeSet<&str> = ["car_a", "car_b"].into_iter().collect();
         let g = parse_cm_race_grid("Le Mans", raw, &installed).unwrap();
         assert_eq!(g.name, "Le Mans");
@@ -2125,7 +2165,13 @@ mod tests {
         assert_eq!(g.entries[0].skin.as_deref(), Some("skin_1"));
         assert_eq!(g.entries[1].car, "car_b");
         assert_eq!(g.entries[1].skin, None);
-        assert_eq!((g.ai_level, g.ai_aggression, g.opponents_number), (Some(96), Some(80), Some(15)));
+        assert_eq!(
+            (g.ai_level, g.ai_level_min, g.ai_aggression, g.ai_aggression_min, g.opponents_number),
+            (Some(99.6), Some(97.0), Some(87.1), Some(81.9), Some(15))
+        );
+        assert_eq!(iso_nation_code("Germany"), "DEU");
+        assert_eq!(iso_nation_code("Netherlands"), "NLD");
+        assert_eq!(iso_nation_code("Brazil"), "BRA");
     }
 
     #[test]
