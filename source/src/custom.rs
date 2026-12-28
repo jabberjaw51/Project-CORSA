@@ -469,16 +469,24 @@ mod tests {
                 name: "Vallelunga".into(),
                 country: "Italy".into(),
                 city: "".into(),
+                author: String::new(),
+                year: None,
+                description: String::new(),
+                category: "world".into(),
                 tags: vec!["circuit".into()],
-                layouts: vec![LayoutInfo { id: "gp".into(), name: "Vallelunga GP".into(), length_m: Some(4085.0), pitboxes: Some(24) }],
+                layouts: vec![LayoutInfo { id: "gp".into(), name: "Vallelunga GP".into(), length_m: Some(4085.0), pitboxes: Some(24), width: String::new(), description: String::new() }],
             },
             TrackInfo {
                 id: "ks_monza66".into(),
                 name: "Monza".into(),
                 country: "Italy".into(),
                 city: "".into(),
+                author: String::new(),
+                year: None,
+                description: String::new(),
+                category: "world".into(),
                 tags: vec!["circuit".into()],
-                layouts: vec![LayoutInfo { id: String::new(), name: "Monza".into(), length_m: Some(5793.0), pitboxes: Some(24) }],
+                layouts: vec![LayoutInfo { id: String::new(), name: "Monza".into(), length_m: Some(5793.0), pitboxes: Some(24), width: String::new(), description: String::new() }],
             },
         ];
         let cars = vec![
@@ -500,6 +508,7 @@ mod tests {
                 badge_ok: true,
                 is_traffic: false,
                 variant_of: None,
+                created_ts: 0,
             },
         ];
         let rep = auto_adapt(&d, &mut c, None, &tracks, &cars, Some("gr86_cup"));

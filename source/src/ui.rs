@@ -33,14 +33,20 @@ struct Cache {
     cars: Arc<Vec<CarInfo>>,
 }
 
-struct TexCache {
-    key: String,
-    textures: BTreeMap<String, Vec<u8>>,
+struct CachedModel3d {
+    cache_key: String,
+    fingerprint: u64,
+    skin_independent: bool,
+    payload: Arc<Vec<u8>>,
+    base_textures: Arc<BTreeMap<String, Vec<u8>>>,
 }
+
+const RAM_MODEL_CACHE_MAX: usize = 4;
 
 struct Shared {
     cache: Mutex<Option<Cache>>,
-    tex_cache: Mutex<Option<TexCache>>,
+    model_cache: Mutex<Vec<CachedModel3d>>,
+    env_cache: Mutex<BTreeMap<String, Arc<Vec<u8>>>>,
     paths: Mutex<Paths>,
     token: String,
     port: u16,
@@ -105,7 +111,8 @@ fn bind(paths: Paths) -> Result<(TcpListener, Arc<Shared>, String)> {
     let url = format!("http://127.0.0.1:{port}/?t={token}");
     let shared = Arc::new(Shared {
         cache: Mutex::new(None),
-        tex_cache: Mutex::new(None),
+        model_cache: Mutex::new(Vec::new()),
+        env_cache: Mutex::new(BTreeMap::new()),
         paths: Mutex::new(paths),
         token,
         port,
@@ -288,7 +295,11 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/career/reset") => api_career_reset(sh),
         ("GET", "/api/car/skins") => api_car_skins(sh, &req.query),
         ("GET", "/api/car/model3d") => return api_car_model3d(sh, &req.query),
+        ("GET", "/api/car/skin-delta") => return api_car_skin_delta(sh, &req.query),
         ("GET", "/api/car/tex") => return api_car_tex(sh, &req.query),
+        ("GET", "/api/showroom/env") => return api_showroom_env(sh, &req.query),
+        ("GET", "/api/cache3d/stats") => api_cache3d_stats(),
+        ("POST", "/api/cache3d/clear") => api_cache3d_clear(sh),
         ("GET", "/api/car/details") => api_car_details_get(sh, &req.query),
         ("POST", "/api/car/details") => api_car_details_save(sh, &body),
         ("GET", "/api/car/setups") => api_car_setups_get(sh, &req.query),
@@ -298,6 +309,7 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/car/setups/delete") => api_car_setup_delete(sh, &body),
         ("POST", "/api/car/rate") => api_rate_car(&body),
         ("POST", "/api/car/primary-skin") => api_car_primary_skin(&body),
+        ("POST", "/api/track/last-layout") => api_track_last_layout(&body),
         ("POST", "/api/car/transfer-brand") => api_car_transfer_brand(sh, &body),
         ("POST", "/api/car/force-2d") => api_car_force_2d(&body),
         ("POST", "/api/car/hidden") => api_car_hidden(&body),
@@ -306,9 +318,14 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/car/open-cm-showroom") => api_open_cm_showroom(sh, &body),
         ("POST", "/api/car/open-cm") => api_open_cm(sh, &body),
         ("GET", "/api/cm/grids") => api_cm_grids(sh),
+        ("POST", "/api/cm/grids/save") => api_cm_grids_save(sh, &body),
+        ("GET", "/api/cm/pinned-cars") => api_cm_pinned_cars(sh),
         ("POST", "/api/favorites") => api_toggle_favorite(&body),
         ("POST", "/api/favorites/track") => api_toggle_favorite_track(&body),
         ("POST", "/api/favorites/import-cm") => api_import_cm_favorites(sh, &body),
+        ("GET", "/api/assists") => api_assists_get(sh),
+        ("POST", "/api/assists") => api_assists_save(sh, &body),
+        ("POST", "/api/quick-race/state") => api_quick_race_state(&body),
         ("POST", "/api/quick-race") => api_quick_race(sh, &body),
         ("POST", "/api/data/reset") => api_data_reset(),
         ("GET", "/api/validate") => api_validate(sh),
@@ -399,7 +416,13 @@ fn api_pick_avatar() -> Result<Value> {
     }
 }
 
-const LOGO_TYPES: [(&str, &str); 5] = [("png", "image/png"), ("svg", "image/svg+xml"), ("webp", "image/webp"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg")];
+const LOGO_TYPES: [(&str, &str); 5] = [
+    ("png", "image/png"),
+    ("svg", "image/svg+xml"),
+    ("webp", "image/webp"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+];
 
 /// Removes only the player's own logo; the shipped one is never touched.
 fn remove_custom_logo(series: &str) {
@@ -435,7 +458,10 @@ fn api_custom_logo(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     }
     #[cfg(windows)]
     {
-        let picked = rfd::FileDialog::new().set_title("Choose the series logo").add_filter("Pictures", &["png", "svg", "webp", "jpg", "jpeg"]).pick_file();
+        let picked = rfd::FileDialog::new()
+            .set_title("Choose the series logo")
+            .add_filter("Pictures", &["png", "svg", "webp", "jpg", "jpeg"])
+            .pick_file();
         let Some(file) = picked else { return Ok(json!({ "changed": false })) };
         let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         if !LOGO_TYPES.iter().any(|(e, _)| *e == ext) {
@@ -621,6 +647,14 @@ fn state(sh: &Arc<Shared>) -> Result<Value> {
         .map(|w| json!({ "id": w.id, "label": w.label }))
         .collect();
     let (cm_std, cm_centrale) = find_cm_executables(&paths.ac);
+    let custom_modes = if ac_ok { catalog::scan_custom_modes(&paths.ac) } else { Vec::new() };
+    let mut last_track_layouts = cfg.last_track_layouts.clone();
+    if let Some(qr) = cfg.quick_race.as_ref().and_then(|v| v.as_object()) {
+        if let Some(tid) = qr.get("trackId").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            let lid = qr.get("layoutId").and_then(|v| v.as_str()).unwrap_or("");
+            last_track_layouts.entry(tid.to_string()).or_insert_with(|| lid.to_string());
+        }
+    }
     Ok(json!({
         "ac": paths.ac, "docs": paths.docs, "ac_ok": ac_ok, "template_ok": template_ok,
         "starts": starts, "career": career, "map": map,
@@ -631,15 +665,21 @@ fn state(sh: &Arc<Shared>) -> Result<Value> {
         "favorite_tracks": cfg.favorite_tracks,
         "car_ratings": cfg.car_ratings,
         "primary_skins": cfg.primary_skins,
+        "last_track_layouts": last_track_layouts,
         "force_2d_cars": cfg.force_2d_cars,
         "hidden_cars": cfg.hidden_cars,
         "unhidden_cars": cfg.unhidden_cars,
         "showroom_3d": cfg.showroom_3d,
         "garage_sort": cfg.garage_sort,
+        "garage_mode": cfg.garage_mode,
+        "garage_strip_rows": cfg.garage_strip_rows,
+        "start_on_quick_race": cfg.start_on_quick_race,
+        "quick_race": cfg.quick_race,
         "cm_found": cm_std.is_some(),
         "cm_centrale_found": cm_centrale.is_some(),
         "cm_ratings_found": catalog::cm_ratings_path().is_some(),
         "weather_options": weather_options,
+        "custom_modes": custom_modes,
         "path_names": path_titles(),
     }))
 }
@@ -1049,6 +1089,15 @@ fn api_settings(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     if let Some(s) = body["garage_sort"].as_str().map(|s| s.trim()).filter(|s| !s.is_empty()) {
         cfg.garage_sort = s.to_string();
     }
+    if let Some(m) = body["garage_mode"].as_str().map(|s| s.trim()).filter(|s| matches!(*s, "brands" | "countries")) {
+        cfg.garage_mode = Some(m.to_string());
+    }
+    if let Some(r) = body["garage_strip_rows"].as_u64().filter(|&n| n == 1 || n == 2) {
+        cfg.garage_strip_rows = r as u8;
+    }
+    if let Some(v) = body["start_on_quick_race"].as_bool() {
+        cfg.start_on_quick_race = v;
+    }
     play::save_config(&cfg)?;
     if paths_changed {
         *sh.cache.lock().unwrap() = None;
@@ -1300,7 +1349,8 @@ fn api_custom_cars(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
 fn api_custom_reset(body: &Value) -> Result<Value> {
     let sid = body["series"].as_str().ok_or_else(|| anyhow!("missing series"))?;
     let mut c = custom::load();
-    if c.series.remove(sid).is_some() {
+    c.series.remove(sid);
+    if safe_segment(sid) {
         remove_custom_logo(sid);
     }
     custom::save(&c)?;
@@ -1409,6 +1459,17 @@ fn api_cm_grids(sh: &Arc<Shared>) -> Result<Value> {
     Ok(json!({ "grids": grids }))
 }
 
+fn api_cm_grids_save(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
+    let name = body["name"].as_str().unwrap_or("").trim();
+    if name.is_empty() {
+        bail!("preset name cannot be empty");
+    }
+    catalog::save_cm_race_grid(name, body).map_err(|e| anyhow!(e))?;
+    let (_, cars) = cached(sh);
+    let grids = catalog::scan_cm_race_grids(&cars);
+    Ok(json!({ "ok": true, "name": name, "grids": grids }))
+}
+
 fn api_toggle_favorite(body: &Value) -> Result<Value> {
     let id = body["id"].as_str().map(|s| s.trim()).filter(|s| safe_segment(s)).ok_or_else(|| anyhow!("missing car id"))?;
     let mut cfg = play::load_config();
@@ -1419,6 +1480,16 @@ fn api_toggle_favorite(body: &Value) -> Result<Value> {
     }
     play::save_config(&cfg)?;
     Ok(json!({ "favorites": cfg.favorites }))
+}
+
+fn api_cm_pinned_cars(sh: &Arc<Shared>) -> Result<Value> {
+    let (_, cars_cat) = cached(sh);
+    let cfg = play::load_config();
+    let tabs = catalog::load_cm_pinned_cars(&cars_cat, &cfg.car_ratings, &cfg.favorites);
+    Ok(json!({
+        "tabs": tabs,
+        "source_found": catalog::cm_values_path().is_some(),
+    }))
 }
 
 fn api_import_cm_favorites(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
@@ -1505,14 +1576,158 @@ fn api_toggle_favorite_track(body: &Value) -> Result<Value> {
     Ok(json!({ "ok": true, "favorite_tracks": cfg.favorite_tracks }))
 }
 
-fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
-    let mode_str = body["mode"].as_str().unwrap_or("race");
-    let mode = match mode_str {
-        "practice" => crate::weekend::QuickMode::Practice,
-        "hotlap" => crate::weekend::QuickMode::Hotlap,
-        "trackday" => crate::weekend::QuickMode::TrackDay,
-        _ => crate::weekend::QuickMode::Race,
+fn read_assists_json(docs: &Path) -> Value {
+    let path = docs.join("cfg").join("assists.ini");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let ini = crate::ini::Ini::parse(&text);
+    let b = |k: &str, def: bool| -> bool {
+        ini.get("ASSISTS", k)
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .map(|n| n != 0)
+            .unwrap_or(def)
     };
+    let i = |k: &str, def: i64| -> i64 {
+        ini.get("ASSISTS", k)
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .map(|n| n.round() as i64)
+            .unwrap_or(def)
+    };
+    let f = |k: &str, def: f64| -> f64 {
+        ini.get("ASSISTS", k)
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .unwrap_or(def)
+    };
+    json!({
+        "auto_shifter": b("AUTO_SHIFTER", false),
+        "auto_clutch": b("AUTO_CLUTCH", false),
+        "auto_blip": b("AUTO_BLIP", false),
+        "ideal_line": b("IDEAL_LINE", false),
+        "tyre_blankets": b("TYRE_BLANKETS", true),
+        "traction_control": i("TRACTION_CONTROL", 1).clamp(0, 2),
+        "abs": i("ABS", 1).clamp(0, 2),
+        "stability_control": i("STABILITY_CONTROL", 0).clamp(0, 100),
+        "damage": i("DAMAGE", 0).clamp(0, 100),
+        "fuel_rate": f("FUEL_RATE", 1.0).clamp(0.0, 5.0),
+        "tyre_wear": f("TYRE_WEAR", 1.0).clamp(0.0, 5.0),
+        "slipstream": f("SLIPSTREAM", 1.0).clamp(0.0, 5.0),
+    })
+}
+
+fn write_assists_from_value(docs: &Path, a: &Value) -> Result<()> {
+    let Some(obj) = a.as_object() else { return Ok(()) };
+    let path = docs.join("cfg").join("assists.ini");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut ini = crate::ini::Ini::parse(&text);
+    let set_b = |ini: &mut crate::ini::Ini, k: &str, jk: &str| {
+        if let Some(v) = obj.get(jk).and_then(|x| x.as_bool()) {
+            ini.set("ASSISTS", k, if v { 1 } else { 0 });
+        }
+    };
+    let set_i = |ini: &mut crate::ini::Ini, k: &str, jk: &str, lo: i64, hi: i64| {
+        if let Some(v) = obj.get(jk).and_then(|x| x.as_f64()) {
+            ini.set("ASSISTS", k, (v.round() as i64).clamp(lo, hi));
+        }
+    };
+    let set_f = |ini: &mut crate::ini::Ini, k: &str, jk: &str, lo: f64, hi: f64| {
+        if let Some(v) = obj.get(jk).and_then(|x| x.as_f64()) {
+            let clamped = v.clamp(lo, hi);
+            if (clamped.fract()).abs() < 1e-4 {
+                ini.set("ASSISTS", k, clamped.round() as i64);
+            } else {
+                ini.set("ASSISTS", k, format!("{clamped:.2}"));
+            }
+        }
+    };
+    set_b(&mut ini, "AUTO_SHIFTER", "auto_shifter");
+    set_b(&mut ini, "AUTO_CLUTCH", "auto_clutch");
+    set_b(&mut ini, "AUTO_BLIP", "auto_blip");
+    set_b(&mut ini, "IDEAL_LINE", "ideal_line");
+    set_b(&mut ini, "TYRE_BLANKETS", "tyre_blankets");
+    set_i(&mut ini, "TRACTION_CONTROL", "traction_control", 0, 2);
+    set_i(&mut ini, "ABS", "abs", 0, 2);
+    set_i(&mut ini, "STABILITY_CONTROL", "stability_control", 0, 100);
+    set_i(&mut ini, "DAMAGE", "damage", 0, 100);
+    set_f(&mut ini, "FUEL_RATE", "fuel_rate", 0.0, 5.0);
+    set_f(&mut ini, "TYRE_WEAR", "tyre_wear", 0.0, 5.0);
+    set_f(&mut ini, "SLIPSTREAM", "slipstream", 0.0, 5.0);
+    if let Some(p) = path.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    std::fs::write(&path, ini.render())?;
+    Ok(())
+}
+
+fn api_assists_get(sh: &Arc<Shared>) -> Result<Value> {
+    let docs = sh.paths.lock().unwrap().docs.clone();
+    Ok(json!({ "assists": read_assists_json(&docs) }))
+}
+
+fn api_assists_save(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
+    let docs = sh.paths.lock().unwrap().docs.clone();
+    write_assists_from_value(&docs, body)?;
+    Ok(json!({ "ok": true, "assists": read_assists_json(&docs) }))
+}
+
+fn api_quick_race_state(body: &Value) -> Result<Value> {
+    if !body.is_object() {
+        bail!("invalid quick race state");
+    }
+    let mut cfg = play::load_config();
+    if let Some(tid) = body["trackId"].as_str().map(|s| s.trim()).filter(|s| safe_segment(s)) {
+        let lid = body["layoutId"].as_str().unwrap_or("").trim();
+        if lid.is_empty() || safe_segment(lid) {
+            cfg.last_track_layouts.insert(tid.to_string(), lid.to_string());
+        }
+    }
+    cfg.quick_race = Some(body.clone());
+    play::save_config(&cfg)?;
+    Ok(json!({ "ok": true }))
+}
+
+fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
+    let paths = sh.paths.lock().unwrap().clone();
+    let mode_str = body["mode"].as_str().unwrap_or("race");
+    let mut custom_mode: Option<String> = None;
+    let mut custom_spawn_set: Option<String> = None;
+    let mut custom_ai_limit: Option<usize> = None;
+    let mut force_ext_phys = false;
+    let mode = if let Some(cid) = mode_str.strip_prefix("custom:") {
+        let cid = cid.trim();
+        if !safe_segment(cid) {
+            bail!("invalid custom mode id");
+        }
+        let modes = catalog::scan_custom_modes(&paths.ac);
+        let found = modes.iter().find(|m| m.id == cid);
+        custom_mode = Some(cid.to_string());
+        if let Some(m) = found {
+            custom_spawn_set = Some(m.start_type.clone());
+            custom_ai_limit = m.ai_limit;
+            force_ext_phys = m.force_extended_physics;
+            match m.base_mode.as_str() {
+                "HOTLAP" => crate::weekend::QuickMode::Hotlap,
+                "TRACK_DAY" | "TRACKDAY" => crate::weekend::QuickMode::TrackDay,
+                "RACE" => crate::weekend::QuickMode::Race,
+                "DRIFT" => crate::weekend::QuickMode::Drift,
+                "DRAG" => crate::weekend::QuickMode::Drag,
+                "TIME_ATTACK" => crate::weekend::QuickMode::TimeAttack,
+                _ => crate::weekend::QuickMode::Practice,
+            }
+        } else {
+            crate::weekend::QuickMode::Practice
+        }
+    } else {
+        match mode_str {
+            "practice" => crate::weekend::QuickMode::Practice,
+            "hotlap" => crate::weekend::QuickMode::Hotlap,
+            "trackday" => crate::weekend::QuickMode::TrackDay,
+            "weekend" => crate::weekend::QuickMode::Weekend,
+            "drift" => crate::weekend::QuickMode::Drift,
+            "drag" => crate::weekend::QuickMode::Drag,
+            "time_attack" => crate::weekend::QuickMode::TimeAttack,
+            _ => crate::weekend::QuickMode::Race,
+        }
+    };
+    let drag_matches = (body["drag_matches"].as_u64().unwrap_or(3) as u32).clamp(1, 20);
     let car_id = body["car"].as_str().map(|s| s.trim()).filter(|s| safe_segment(s)).ok_or_else(|| anyhow!("choose a car first"))?.to_string();
     let track_id = body["track"].as_str().map(|s| s.trim()).filter(|s| safe_segment(s)).ok_or_else(|| anyhow!("choose a track first"))?.to_string();
     let layout_id = body["layout"].as_str().unwrap_or("").trim().to_string();
@@ -1532,30 +1747,56 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
         .as_array()
         .map(|a| a.iter().filter_map(|x| x.as_str().filter(|s| safe_segment(s)).map(String::from)).collect())
         .unwrap_or_default();
-    let ai_entries_req: Vec<(String, Option<String>)> = body["ai_entries"]
+    #[derive(Clone)]
+    struct ReqEntry {
+        car: String,
+        skin: Option<String>,
+        name: Option<String>,
+        nationality: Option<String>,
+        ai_level: Option<u32>,
+        ai_aggression: Option<u32>,
+        ballast: u32,
+        restrictor: u32,
+    }
+    let ai_entries_req: Vec<ReqEntry> = body["ai_entries"]
         .as_array()
         .map(|a| {
             a.iter()
                 .filter_map(|x| {
                     let c = x.get("car").and_then(|v| v.as_str()).filter(|s| safe_segment(s))?.to_string();
                     let s = x.get("skin").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && safe_segment(s));
-                    Some((c, s))
+                    let nm = x.get("name").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+                    let nat = x.get("nationality").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+                    let lvl = x.get("ai_level").and_then(|v| v.as_u64()).map(|n| (n as u32).clamp(50, 100));
+                    let agg = x.get("ai_aggression").and_then(|v| v.as_u64()).map(|n| (n as u32).clamp(0, 100));
+                    let bal = x.get("ballast").and_then(|v| v.as_u64()).map(|n| (n as u32).min(500)).unwrap_or(0);
+                    let res = x.get("restrictor").and_then(|v| v.as_u64()).map(|n| (n as u32).min(100)).unwrap_or(0);
+                    Some(ReqEntry { car: c, skin: s, name: nm, nationality: nat, ai_level: lvl, ai_aggression: agg, ballast: bal, restrictor: res })
                 })
                 .collect()
         })
         .unwrap_or_default();
-    let ai_count = (body["ai_count"].as_u64().unwrap_or(11) as usize).min(63);
+    let player_ballast = (body["player_ballast"].as_u64().unwrap_or(0) as u32).min(500);
+    let player_restrictor = (body["player_restrictor"].as_u64().unwrap_or(0) as u32).min(100);
+    let sequential_skins = body["sequential_skins"].as_bool().unwrap_or(false);
+    let ai_count = (body["ai_count"].as_u64().unwrap_or(11) as usize).min(511);
     let ai_level = (body["ai_level"].as_u64().unwrap_or(92) as u32).clamp(70, 100);
     let ai_aggression = (body["ai_aggression"].as_u64().unwrap_or(30) as u32).clamp(0, 100);
     let race_laps = (body["laps"].as_u64().unwrap_or(5) as u32).clamp(1, 200);
     let start_pos_req = body["starting_position"].as_u64().map(|v| v as u32);
+    let penalties = body["penalties"].as_bool().unwrap_or(mode == crate::weekend::QuickMode::Race);
+    let jump_start_penalty = (body["jump_start_penalty"].as_u64().unwrap_or(0) as u32).min(2);
+    let track_grip = body["track_grip"].as_u64().filter(|&v| (80..=100).contains(&v)).map(|v| v as u32);
+    let wind_min = body["wind_min"].as_f64().map(|v| (v.round().clamp(0.0, 60.0)) as u32);
+    let wind_max = body["wind_max"].as_f64().map(|v| (v.round().clamp(0.0, 60.0)) as u32);
+    let wind_dir = body["wind_dir"].as_u64().map(|v| (v as u32) % 360);
+    let extended_physics = if force_ext_phys { Some(true) } else { body["extended_physics"].as_bool() };
     let practice_min = (body["practice_min"].as_u64().unwrap_or(0) as u32).min(120);
     let quali_min = (body["quali_min"].as_u64().unwrap_or(0) as u32).min(120);
     let weather_id = body["weather_id"].as_str().unwrap_or("template").to_string();
     let hour = body["hour"].as_f64().unwrap_or(14.0).clamp(6.0, 20.0);
     let temp = (body["temp"].as_i64().unwrap_or(24) as i32).clamp(0, 45);
 
-    let paths = sh.paths.lock().unwrap().clone();
     if content::load_track(&paths.ac, &track_id, lay(&layout_id)).is_err() {
         bail!("track '{track_id}' is not installed");
     }
@@ -1579,22 +1820,29 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
         .find(|t| t.id == track_id)
         .and_then(|t| t.layouts.iter().find(|l| l.id == layout_id).or_else(|| t.layouts.first()))
         .and_then(|l| l.pitboxes)
-        .unwrap_or(64) as usize;
-    let effective_ai_count = ai_count.min(max_pitboxes.saturating_sub(1));
+        .unwrap_or(128) as usize;
+    let mut effective_ai_count = ai_count.min(max_pitboxes.saturating_sub(1));
+    if mode == crate::weekend::QuickMode::Drag {
+        effective_ai_count = effective_ai_count.min(1).max(1);
+    }
+    if let Some(lim) = custom_ai_limit {
+        effective_ai_count = effective_ai_count.min(lim);
+    }
 
     let mut ai_entries = Vec::new();
-    if matches!(mode, crate::weekend::QuickMode::Race | crate::weekend::QuickMode::TrackDay) && effective_ai_count > 0 {
+    if matches!(mode, crate::weekend::QuickMode::Race | crate::weekend::QuickMode::Weekend | crate::weekend::QuickMode::TrackDay | crate::weekend::QuickMode::Drag) && effective_ai_count > 0 {
         let valid_cars: BTreeSet<&str> = cars_cat.iter().filter(|c| c.skins > 0).map(|c| c.id.as_str()).collect();
-        let mut pool: Vec<(String, Option<String>)> = match ai_mode.as_str() {
-            "same_car" => vec![(car_id.clone(), None)],
+        let plain_req = |id: String| ReqEntry { car: id, skin: None, name: None, nationality: None, ai_level: None, ai_aggression: None, ballast: 0, restrictor: 0 };
+        let mut pool: Vec<ReqEntry> = match ai_mode.as_str() {
+            "same_car" => vec![plain_req(car_id.clone())],
             "cm_preset" => ai_entries_req
                 .into_iter()
-                .filter(|(id, _)| valid_cars.contains(id.as_str()))
+                .filter(|en| valid_cars.contains(en.car.as_str()))
                 .collect(),
             "custom_pool" => ai_pool_req
                 .into_iter()
                 .filter(|id| valid_cars.contains(id.as_str()))
-                .map(|id| (id, None))
+                .map(plain_req)
                 .collect(),
             _ => {
                 // same_class: match class + closest BHP/tags among installed non-variant cars
@@ -1613,11 +1861,13 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
                 if peers.is_empty() {
                     peers = cars_cat.iter().filter(|c| c.skins > 0 && c.id == car_id).collect();
                 }
-                peers.into_iter().map(|c| (c.id.clone(), None)).collect()
+                peers.into_iter().map(|c| plain_req(c.id.clone())).collect()
             }
         };
         if pool.is_empty() {
-            pool.push((car_id.clone(), None));
+            pool.push(plain_req(car_id.clone()));
+        } else if ai_mode != "same_car" {
+            effective_ai_count = effective_ai_count.min(pool.len());
         }
 
         // Fisher-Yates shuffle with time-based LCG so each race samples a fresh subset from large pools.
@@ -1639,27 +1889,40 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
         }
 
         let mut skin_cache: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut skin_seq: BTreeMap<String, usize> = BTreeMap::new();
         for i in 0..effective_ai_count {
-            let (model, preferred_skin) = pool[i % pool.len()].clone();
-            let skins = skin_cache.entry(model.clone()).or_insert_with(|| content::skins(&paths.ac, &model));
-            let skin = match preferred_skin {
+            let entry = pool[i % pool.len()].clone();
+            let skins = skin_cache.entry(entry.car.clone()).or_insert_with(|| content::skins(&paths.ac, &entry.car));
+            let skin = match entry.skin {
                 Some(s) if skins.contains(&s) => s,
                 _ => {
                     if skins.is_empty() {
                         String::new()
+                    } else if sequential_skins {
+                        let k = skin_seq.entry(entry.car.clone()).or_insert(0);
+                        let picked = skins[*k % skins.len()].clone();
+                        *k += 1;
+                        picked
                     } else {
                         skins[(i + 1) % skins.len()].clone()
                     }
                 }
             };
-            let spread = ((rng.next() % 7) as i32) - 3; // slight natural skill variation (-3..+3)
-            let lvl = (ai_level as i32 + spread).clamp(70, 100) as u32;
-            let name = if i < names.len() {
-                names[i].to_string()
-            } else {
-                format!("Driver #{}", i + 1)
-            };
-            ai_entries.push(crate::weekend::AiEntry { model, skin, name, ballast: 0, level: lvl });
+            let spread = ((rng.next() % 7) as i32) - 3;
+            let lvl = entry.ai_level.unwrap_or_else(|| (ai_level as i32 + spread).clamp(70, 100) as u32);
+            let name = entry.name.unwrap_or_else(|| {
+                if i < names.len() { names[i].to_string() } else { format!("Driver #{}", i + 1) }
+            });
+            ai_entries.push(crate::weekend::AiEntry {
+                model: entry.car,
+                skin,
+                name,
+                nationality: entry.nationality.unwrap_or_default(),
+                ballast: entry.ballast,
+                restrictor: entry.restrictor,
+                level: lvl,
+                aggression: entry.ai_aggression,
+            });
         }
     }
 
@@ -1683,11 +1946,16 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     };
     let spec = crate::weekend::QuickRaceSpec {
         mode,
+        custom_mode,
+        custom_spawn_set,
+        drag_matches,
         track: track_id,
         layout: layout_id,
         player_car: car_id,
         player_skin,
         player_name: driver_name,
+        player_ballast,
+        player_restrictor,
         ai: ai_entries,
         ai_level,
         ai_aggression,
@@ -1695,6 +1963,13 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
         quali_min,
         race_laps,
         starting_position,
+        penalties,
+        jump_start_penalty,
+        track_grip,
+        wind_min,
+        wind_max,
+        wind_dir,
+        extended_physics,
     };
     let mut ini = crate::weekend::build_quick_race_ini(&tpl, &spec);
 
@@ -1717,12 +1992,15 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
                 ambient: temp,
                 road: (temp + wt.road_adj).clamp(-5, 65),
                 hour,
-                wind_dir: 120,
-                wind_min: 2,
-                wind_max: if rain { 14 } else { 8 },
+                wind_dir: wind_dir.unwrap_or(120),
+                wind_min: wind_min.unwrap_or(2),
+                wind_max: wind_max.unwrap_or(if rain { 14 } else { 8 }),
             };
             weather::apply(&mut ini, &cond);
         }
+    }
+    if body.get("assists").is_some() {
+        let _ = write_assists_from_value(&paths.docs, &body["assists"]);
     }
 
     {
@@ -1744,6 +2022,11 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     let sh2 = sh.clone();
     std::thread::spawn(move || {
         let res = (|| -> Result<()> {
+            if !crate::steam::ready() {
+                set_msg(&sh2, "Starting Steam... sign in if it asks.");
+                crate::steam::ensure_ready()?;
+                set_msg(&sh2, "Assetto Corsa is starting. Enjoy your session!");
+            }
             if let Some(mut child) = launch::launch(&launch::Via::Acs, &paths.ac, &ini_text)? {
                 crate::shell::set_racing(true);
                 let waited = child.wait();
@@ -1794,20 +2077,135 @@ fn api_paths_check(body: &Value) -> Result<Value> {
     Ok(json!(play::check_paths(&ac, &docs)))
 }
 
-/// Native folder dialog (Windows only): the page cannot open one itself.
+fn resolve_cached_model(
+    sh: &Arc<Shared>,
+    ac: &Path,
+    id: &str,
+    skin: &str,
+) -> Result<(Arc<Vec<u8>>, Arc<BTreeMap<String, Vec<u8>>>, bool)> {
+    let skin_independent = crate::kn5::car_skin_is_independent(ac, id, skin);
+    let cache_key = if skin_independent { id.to_string() } else { format!("{id}\0{skin}") };
+    let fp = crate::kn5::car_source_fingerprint(ac, id, skin, skin_independent);
+
+    // 1. RAM LRU hit
+    {
+        let mut guard = sh.model_cache.lock().unwrap();
+        if let Some(pos) = guard.iter().position(|e| e.cache_key == cache_key && e.fingerprint == fp) {
+            let entry = guard.remove(pos);
+            let res = (entry.payload.clone(), entry.base_textures.clone(), entry.skin_independent);
+            guard.push(entry);
+            return Ok(res);
+        }
+    }
+
+    // 2. On-disk mini cache hit
+    if let Some((payload, textures)) = crate::kn5::load_disk_cache(&cache_key, fp) {
+        let p_arc = Arc::new(payload);
+        let t_arc = Arc::new(textures);
+        let mut guard = sh.model_cache.lock().unwrap();
+        guard.retain(|e| e.cache_key != cache_key);
+        if guard.len() >= RAM_MODEL_CACHE_MAX {
+            guard.remove(0);
+        }
+        guard.push(CachedModel3d {
+            cache_key,
+            fingerprint: fp,
+            skin_independent,
+            payload: p_arc.clone(),
+            base_textures: t_arc.clone(),
+        });
+        return Ok((p_arc, t_arc, skin_independent));
+    }
+
+    // 3. Fresh parse from KN5 (+ background save to disk mini cache)
+    let build_skin = if skin_independent { "" } else { skin };
+    let built = crate::kn5::build_showroom_car(ac, id, build_skin)?;
+    let p_arc = Arc::new(built.payload);
+    let t_arc = Arc::new(built.textures);
+
+    {
+        let p_bg = p_arc.clone();
+        let t_bg = t_arc.clone();
+        let k_bg = cache_key.clone();
+        std::thread::spawn(move || {
+            crate::kn5::save_disk_cache(&k_bg, fp, &p_bg, &t_bg);
+        });
+    }
+
+    let mut guard = sh.model_cache.lock().unwrap();
+    guard.retain(|e| e.cache_key != cache_key);
+    if guard.len() >= RAM_MODEL_CACHE_MAX {
+        guard.remove(0);
+    }
+    guard.push(CachedModel3d {
+        cache_key,
+        fingerprint: fp,
+        skin_independent,
+        payload: p_arc.clone(),
+        base_textures: t_arc.clone(),
+    });
+    Ok((p_arc, t_arc, skin_independent))
+}
+
+/// Returns the 3D showroom car. With `bundle=1`, packs geometry + ALL textures into ONE binary response.
 fn api_car_model3d(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Resp {
     let id = query.get("id").map(|s| s.as_str()).unwrap_or("");
     let skin = query.get("skin").map(|s| s.as_str()).unwrap_or("");
+    let want_bundle = query.get("bundle").map(|s| s == "1").unwrap_or(false);
     if !safe_segment(id) || (!skin.is_empty() && !safe_segment(skin)) {
         return Resp::err(400, "invalid car or skin id");
     }
     let ac = sh.paths.lock().unwrap().ac.clone();
-    match crate::kn5::build_showroom_car(&ac, id, skin) {
-        Ok(built) => {
-            let key = format!("{id}\0{skin}");
-            *sh.tex_cache.lock().unwrap() = Some(TexCache { key, textures: built.textures });
-            Resp { status: 200, ctype: "application/octet-stream", body: built.payload }
+    match resolve_cached_model(sh, &ac, id, skin) {
+        Ok((payload, base_textures, skin_independent)) => {
+            if want_bundle {
+                let packed = if skin_independent && !skin.is_empty() {
+                    let overrides = crate::kn5::skin_overrides_map(&ac, id, skin, &base_textures);
+                    if overrides.is_empty() {
+                        crate::kn5::pack_model_and_textures(&payload, &base_textures, true)
+                    } else {
+                        let mut merged = (*base_textures).clone();
+                        for (k, v) in overrides {
+                            merged.insert(k, v);
+                        }
+                        crate::kn5::pack_model_and_textures(&payload, &merged, true)
+                    }
+                } else {
+                    crate::kn5::pack_model_and_textures(&payload, &base_textures, skin_independent)
+                };
+                Resp { status: 200, ctype: "application/octet-stream", body: packed }
+            } else {
+                Resp { status: 200, ctype: "application/octet-stream", body: (*payload).clone() }
+            }
         }
+        Err(e) => Resp::err(404, &format!("{e:#}")),
+    }
+}
+
+/// Fast skin swap: returns ONLY the textures that changed between `prev` and `skin` on the same car.
+fn api_car_skin_delta(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Resp {
+    let id = query.get("id").map(|s| s.as_str()).unwrap_or("");
+    let skin = query.get("skin").map(|s| s.as_str()).unwrap_or("");
+    let prev = query.get("prev").map(|s| s.as_str()).unwrap_or("");
+    if !safe_segment(id)
+        || (!skin.is_empty() && !safe_segment(skin))
+        || (!prev.is_empty() && !safe_segment(prev))
+    {
+        return Resp::err(400, "invalid car or skin id");
+    }
+    let ac = sh.paths.lock().unwrap().ac.clone();
+    if !crate::kn5::car_skin_is_independent(&ac, id, skin)
+        || !crate::kn5::car_skin_is_independent(&ac, id, prev)
+    {
+        return Resp::err(409, "skin has ext_config overrides; reload full model");
+    }
+    match resolve_cached_model(sh, &ac, id, skin) {
+        Ok((_, base_textures, true)) => {
+            let delta = crate::kn5::skin_delta_textures(&ac, id, prev, skin, &base_textures);
+            let packed = crate::kn5::pack_tex_bundle(&delta);
+            Resp { status: 200, ctype: "application/octet-stream", body: packed }
+        }
+        Ok(_) => Resp::err(409, "skin not independent"),
         Err(e) => Resp::err(404, &format!("{e:#}")),
     }
 }
@@ -1819,14 +2217,16 @@ fn api_car_tex(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Resp {
     if !safe_segment(id) || (!skin.is_empty() && !safe_segment(skin)) || name.is_empty() {
         return Resp::err(400, "invalid texture request");
     }
-    let key = format!("{id}\0{skin}");
-    let bytes = {
-        let guard = sh.tex_cache.lock().unwrap();
-        guard
-            .as_ref()
-            .filter(|c| c.key == key)
-            .and_then(|c| c.textures.get(&name).cloned())
-    };
+    let ac = sh.paths.lock().unwrap().ac.clone();
+    let bytes = resolve_cached_model(sh, &ac, id, skin).ok().and_then(|(_, base, indep)| {
+        if indep && !skin.is_empty() {
+            let ov = crate::kn5::skin_overrides_map(&ac, id, skin, &base);
+            if let Some(b) = ov.get(&name) {
+                return Some(b.clone());
+            }
+        }
+        base.get(&name).cloned()
+    });
     let Some(bytes) = bytes else {
         return Resp::err(404, "texture not found");
     };
@@ -1840,6 +2240,37 @@ fn api_car_tex(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Resp {
         "application/octet-stream"
     };
     Resp { status: 200, ctype, body: bytes }
+}
+
+fn api_showroom_env(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Resp {
+    let name = query.get("name").map(|s| s.as_str()).unwrap_or("parking");
+    if !matches!(name, "parking" | "hangar" | "beach") {
+        return Resp::err(400, "invalid showroom env");
+    }
+    if let Some(hit) = sh.env_cache.lock().unwrap().get(name).cloned() {
+        return Resp { status: 200, ctype: "application/octet-stream", body: (*hit).clone() };
+    }
+    let ac = sh.paths.lock().unwrap().ac.clone();
+    match crate::kn5::load_showroom_hdri(&ac, name) {
+        Ok(bytes) => {
+            let arc = Arc::new(bytes);
+            sh.env_cache.lock().unwrap().insert(name.to_string(), arc.clone());
+            Resp { status: 200, ctype: "application/octet-stream", body: (*arc).clone() }
+        }
+        Err(e) => Resp::err(404, &format!("{e:#}")),
+    }
+}
+
+fn api_cache3d_stats() -> Result<Value> {
+    let (files, bytes) = crate::kn5::cache3d_stats();
+    Ok(json!({ "files": files, "bytes": bytes }))
+}
+
+fn api_cache3d_clear(sh: &Arc<Shared>) -> Result<Value> {
+    sh.model_cache.lock().unwrap().clear();
+    sh.env_cache.lock().unwrap().clear();
+    crate::kn5::clear_disk_cache()?;
+    Ok(json!({ "ok": true, "files": 0, "bytes": 0 }))
 }
 
 fn api_rate_car(body: &Value) -> Result<Value> {
@@ -1986,6 +2417,18 @@ fn api_car_primary_skin(body: &Value) -> Result<Value> {
     }
     play::save_config(&cfg)?;
     Ok(json!({ "ok": true, "primary_skins": cfg.primary_skins }))
+}
+
+fn api_track_last_layout(body: &Value) -> Result<Value> {
+    let track = body["track"].as_str().unwrap_or("").trim();
+    let layout = body["layout"].as_str().unwrap_or("").trim();
+    if !safe_segment(track) || (!layout.is_empty() && !safe_segment(layout)) {
+        bail!("invalid track or layout id");
+    }
+    let mut cfg = play::load_config();
+    cfg.last_track_layouts.insert(track.to_string(), layout.to_string());
+    play::save_config(&cfg)?;
+    Ok(json!({ "ok": true, "last_track_layouts": cfg.last_track_layouts }))
 }
 
 fn api_car_transfer_brand(sh: &Arc<Shared>, body: &Value) -> Result<Value> {

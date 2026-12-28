@@ -40,10 +40,13 @@ pub struct AiEntry {
     pub model: String,
     pub skin: String,
     pub name: String,
+    pub nationality: String,
     /// Team-strength handicap in kg (top teams 0, backmarkers more).
     pub ballast: u32,
+    pub restrictor: u32,
     /// AC AI level (skill) of this driver.
     pub level: u32,
+    pub aggression: Option<u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -163,16 +166,25 @@ pub enum QuickMode {
     Hotlap,
     TrackDay,
     Race,
+    Weekend,
+    Drift,
+    Drag,
+    TimeAttack,
 }
 
 #[derive(Debug, Clone)]
 pub struct QuickRaceSpec {
     pub mode: QuickMode,
+    pub custom_mode: Option<String>,
+    pub custom_spawn_set: Option<String>,
+    pub drag_matches: u32,
     pub track: String,
     pub layout: String,
     pub player_car: String,
     pub player_skin: String,
     pub player_name: String,
+    pub player_ballast: u32,
+    pub player_restrictor: u32,
     pub ai: Vec<AiEntry>,
     pub ai_level: u32,
     pub ai_aggression: u32,
@@ -180,6 +192,13 @@ pub struct QuickRaceSpec {
     pub quali_min: u32,
     pub race_laps: u32,
     pub starting_position: Option<u32>,
+    pub penalties: bool,
+    pub jump_start_penalty: u32,
+    pub track_grip: Option<u32>,
+    pub wind_min: Option<u32>,
+    pub wind_max: Option<u32>,
+    pub wind_dir: Option<u32>,
+    pub extended_physics: Option<bool>,
 }
 
 /// Build race.ini for a standalone Quick Race / Practice / Hotlap / Track Day session.
@@ -188,11 +207,26 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
     ini.remove_sections_where(|s| s.starts_with("SESSION_") || s.starts_with("CAR_"));
 
     let ai_list: &[AiEntry] = match spec.mode {
-        QuickMode::Practice | QuickMode::Hotlap => &[],
-        QuickMode::TrackDay | QuickMode::Race => &spec.ai,
+        QuickMode::Practice | QuickMode::Hotlap | QuickMode::Drift | QuickMode::TimeAttack => &[],
+        QuickMode::Drag => &spec.ai[..spec.ai.len().min(1)],
+        QuickMode::TrackDay | QuickMode::Race | QuickMode::Weekend => &spec.ai,
     };
 
-    ini.set("HEADER", "VERSION", 1);
+    if ini.get("HEADER", "VERSION").is_none() {
+        ini.set("HEADER", "VERSION", 1);
+    }
+    if spec.custom_mode.is_some() || spec.extended_physics == Some(true) {
+        ini.set("HEADER", "VERSION", 2);
+        ini.set("HEADER", "__CM_FEATURE_SET", 2);
+    }
+    if let Some(ext) = spec.extended_physics {
+        ini.set("RACE", "__CM_EXTENDED_PHYSICS", if ext { 1 } else { 0 });
+    }
+    if let Some(cm_id) = &spec.custom_mode {
+        ini.set("RACE", "__CM_CUSTOM_MODE", cm_id);
+    } else {
+        ini.set("RACE", "__CM_CUSTOM_MODE", "");
+    }
     ini.replace_section("REMOTE", vec![("ACTIVE", "0".into())]);
     ini.replace_section("REPLAY", vec![("ACTIVE", "0".into()), ("FILENAME", String::new())]);
     ini.set("RACE", "TRACK", &spec.track);
@@ -203,10 +237,22 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
     ini.set("RACE", "CARS", 1 + ai_list.len());
     ini.set("RACE", "AI_LEVEL", spec.ai_level);
     ini.set("RACE", "FIXED_SETUP", 0);
-    ini.set("RACE", "PENALTIES", if spec.mode == QuickMode::Race { 1 } else { 0 });
-    ini.set("RACE", "JUMP_START_PENALTY", 0);
-    ini.set("RACE", "DRIFT_MODE", 0);
-    ini.set("RACE", "RACE_LAPS", if spec.mode == QuickMode::Race { spec.race_laps.max(1) } else { 0 });
+    ini.set("RACE", "PENALTIES", if spec.penalties { 1 } else { 0 });
+    ini.set("RACE", "JUMP_START_PENALTY", spec.jump_start_penalty.min(2));
+    ini.set("RACE", "DRIFT_MODE", if spec.mode == QuickMode::Drift { 1 } else { 0 });
+    ini.set("RACE", "RACE_LAPS", if matches!(spec.mode, QuickMode::Race | QuickMode::Weekend) { spec.race_laps.max(1) } else { 0 });
+    if let Some(grip) = spec.track_grip {
+        ini.set("DYNAMIC_TRACK", "SESSION_START", grip.clamp(80, 100));
+    }
+    if let (Some(wmin), Some(wmax)) = (spec.wind_min, spec.wind_max) {
+        let lo = wmin.min(wmax).min(60);
+        let hi = wmax.max(wmin).min(60);
+        ini.set("WIND", "SPEED_KMH_MIN", lo);
+        ini.set("WIND", "SPEED_KMH_MAX", hi);
+    }
+    if let Some(wd) = spec.wind_dir {
+        ini.set("WIND", "DIRECTION_DEG", wd % 360);
+    }
 
     ini.replace_section(
         "CAR_0",
@@ -215,14 +261,20 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
             ("SKIN", spec.player_skin.clone()),
             ("MODEL", "-".into()),
             ("MODEL_CONFIG", String::new()),
-            ("BALLAST", "0".into()),
-            ("RESTRICTOR", "0".into()),
+            ("BALLAST", spec.player_ballast.min(500).to_string()),
+            ("RESTRICTOR", spec.player_restrictor.min(100).to_string()),
             ("DRIVER_NAME", spec.player_name.clone()),
             ("NATIONALITY", "Brazil".into()),
             ("NATION_CODE", "BRA".into()),
         ],
     );
     for (i, ai) in ai_list.iter().enumerate() {
+        let nat = if ai.nationality.trim().is_empty() { "Italy".to_string() } else { ai.nationality.trim().to_string() };
+        let ncode = crate::catalog::flag_candidates(&nat)
+            .into_iter()
+            .next()
+            .filter(|c| c.len() == 3 && c.chars().all(|ch| ch.is_ascii_uppercase()))
+            .unwrap_or_else(|| "ITA".to_string());
         ini.replace_section(
             &format!("CAR_{}", i + 1),
             vec![
@@ -230,17 +282,18 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
                 ("SKIN", ai.skin.clone()),
                 ("MODEL", ai.model.clone()),
                 ("MODEL_CONFIG", String::new()),
-                ("BALLAST", ai.ballast.to_string()),
-                ("RESTRICTOR", "0".into()),
+                ("BALLAST", ai.ballast.min(500).to_string()),
+                ("RESTRICTOR", ai.restrictor.min(100).to_string()),
                 ("DRIVER_NAME", ai.name.clone()),
-                ("NATIONALITY", "Italy".into()),
-                ("NATION_CODE", "ITA".into()),
+                ("NATIONALITY", nat),
+                ("NATION_CODE", ncode),
                 ("AI_LEVEL", ai.level.to_string()),
-                ("AI_AGGRESSION", spec.ai_aggression.to_string()),
+                ("AI_AGGRESSION", ai.aggression.unwrap_or(spec.ai_aggression).to_string()),
             ],
         );
     }
 
+    let spawn = |def: &str| spec.custom_spawn_set.clone().unwrap_or_else(|| def.to_string());
     match spec.mode {
         QuickMode::Practice | QuickMode::TrackDay => {
             ini.replace_section(
@@ -248,7 +301,7 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
                 vec![
                     ("NAME", if spec.mode == QuickMode::TrackDay { "Track Day".into() } else { "Practice".into() }),
                     ("TYPE", "1".into()),
-                    ("SPAWN_SET", "PIT".into()),
+                    ("SPAWN_SET", spawn("PIT")),
                     ("DURATION_MINUTES", "0".into()),
                 ],
             );
@@ -259,47 +312,84 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
                 vec![
                     ("NAME", "Hotlap".into()),
                     ("TYPE", "4".into()),
-                    ("SPAWN_SET", "HOTLAP_START".into()),
+                    ("SPAWN_SET", spawn("HOTLAP_START")),
                     ("DURATION_MINUTES", "0".into()),
                 ],
             );
         }
-        QuickMode::Race => {
+        QuickMode::Drift => {
+            ini.replace_section(
+                "SESSION_0",
+                vec![
+                    ("NAME", "Drift".into()),
+                    ("TYPE", "6".into()),
+                    ("SPAWN_SET", spawn("START")),
+                    ("DURATION_MINUTES", "0".into()),
+                ],
+            );
+        }
+        QuickMode::TimeAttack => {
+            ini.replace_section(
+                "SESSION_0",
+                vec![
+                    ("NAME", "Time Attack".into()),
+                    ("TYPE", "5".into()),
+                    ("SPAWN_SET", spawn("START")),
+                    ("DURATION_MINUTES", "0".into()),
+                ],
+            );
+        }
+        QuickMode::Drag => {
+            ini.replace_section(
+                "SESSION_0",
+                vec![
+                    ("NAME", "Drag Race".into()),
+                    ("TYPE", "7".into()),
+                    ("SPAWN_SET", spawn("START")),
+                    ("MATCHES", spec.drag_matches.clamp(1, 20).to_string()),
+                ],
+            );
+        }
+        QuickMode::Race | QuickMode::Weekend => {
             let mut n = 0;
-            if spec.practice_min > 0 {
+            let prac = if spec.mode == QuickMode::Weekend && spec.practice_min == 0 && spec.quali_min == 0 { 15 } else { spec.practice_min };
+            let qual = if spec.mode == QuickMode::Weekend && spec.practice_min == 0 && spec.quali_min == 0 { 15 } else { spec.quali_min };
+            if prac > 0 {
                 ini.replace_section(
                     &format!("SESSION_{n}"),
                     vec![
                         ("NAME", "Practice".into()),
                         ("TYPE", "1".into()),
                         ("SPAWN_SET", "PIT".into()),
-                        ("DURATION_MINUTES", spec.practice_min.to_string()),
+                        ("DURATION_MINUTES", prac.to_string()),
                     ],
                 );
                 n += 1;
             }
-            if spec.quali_min > 0 {
+            if qual > 0 {
                 ini.replace_section(
                     &format!("SESSION_{n}"),
                     vec![
                         ("NAME", "Qualify".into()),
                         ("TYPE", "2".into()),
                         ("SPAWN_SET", "PIT".into()),
-                        ("DURATION_MINUTES", spec.quali_min.to_string()),
+                        ("DURATION_MINUTES", qual.to_string()),
                     ],
                 );
                 n += 1;
             }
             let total_cars = (1 + ai_list.len()) as u32;
             let mut race_kv = vec![
-                ("NAME", "Quick Race".into()),
+                ("NAME", if spec.mode == QuickMode::Weekend { "Race".into() } else { "Quick Race".into() }),
                 ("TYPE", "3".into()),
-                ("SPAWN_SET", "START".into()),
+                ("SPAWN_SET", spawn("START")),
                 ("LAPS", spec.race_laps.max(1).to_string()),
                 ("DURATION_MINUTES", "0".into()),
             ];
-            if let Some(pos) = spec.starting_position {
-                race_kv.push(("STARTING_POSITION", pos.clamp(1, total_cars).to_string()));
+            if spec.mode == QuickMode::Race {
+                if let Some(pos) = spec.starting_position {
+                    race_kv.push(("STARTING_POSITION", pos.clamp(1, total_cars).to_string()));
+                }
             }
             ini.replace_section(&format!("SESSION_{n}"), race_kv);
         }
@@ -351,8 +441,8 @@ mod tests {
             player_name: "Player".into(),
             player_ballast: 0,
             ai: vec![
-                AiEntry { model: "ks_abarth500_assetto_corse".into(), skin: "blue".into(), name: "A".into(), ballast: 0, level: 91 },
-                AiEntry { model: "ks_abarth500_assetto_corse".into(), skin: "white".into(), name: "B".into(), ballast: 12, level: 77 },
+                AiEntry { model: "ks_abarth500_assetto_corse".into(), skin: "blue".into(), name: "A".into(), nationality: String::new(), ballast: 0, restrictor: 0, level: 91, aggression: None },
+                AiEntry { model: "ks_abarth500_assetto_corse".into(), skin: "white".into(), name: "B".into(), nationality: String::new(), ballast: 12, restrictor: 0, level: 77, aggression: None },
             ],
             ai_level: 90,
             ai_aggression: 10,
@@ -380,16 +470,21 @@ mod tests {
     fn quick_race_ini_handles_practice_hotlap_trackday_and_race() {
         let tpl = Ini::parse("[RACE]\nTRACK=old\nCARS=9\n[SESSION_0]\nNAME=Old\n");
         let ai = vec![
-            AiEntry { model: "car_a".into(), skin: "s1".into(), name: "AI 1".into(), ballast: 0, level: 92 },
-            AiEntry { model: "car_b".into(), skin: "s2".into(), name: "AI 2".into(), ballast: 0, level: 90 },
+            AiEntry { model: "car_a".into(), skin: "s1".into(), name: "AI 1".into(), nationality: String::new(), ballast: 0, restrictor: 0, level: 92, aggression: None },
+            AiEntry { model: "car_b".into(), skin: "s2".into(), name: "AI 2".into(), nationality: String::new(), ballast: 0, restrictor: 0, level: 90, aggression: None },
         ];
         let base = QuickRaceSpec {
             mode: QuickMode::Race,
+            custom_mode: None,
+            custom_spawn_set: None,
+            drag_matches: 3,
             track: "spa".into(),
             layout: String::new(),
             player_car: "car_p".into(),
             player_skin: "red".into(),
             player_name: "Gabriel".into(),
+            player_ballast: 0,
+            player_restrictor: 0,
             ai,
             ai_level: 92,
             ai_aggression: 25,
@@ -397,12 +492,24 @@ mod tests {
             quali_min: 0,
             race_laps: 5,
             starting_position: Some(2),
+            penalties: true,
+            jump_start_penalty: 1,
+            track_grip: Some(98),
+            wind_min: Some(6),
+            wind_max: Some(18),
+            wind_dir: Some(180),
+            extended_physics: Some(true),
         };
         let r = build_quick_race_ini(&tpl, &base);
         assert_eq!(r.get("RACE", "CARS"), Some("3"));
         assert_eq!(r.get("SESSION_0", "TYPE"), Some("3"));
         assert_eq!(r.get("SESSION_0", "LAPS"), Some("5"));
         assert_eq!(r.get("SESSION_0", "STARTING_POSITION"), Some("2"));
+        assert_eq!(r.get("RACE", "JUMP_START_PENALTY"), Some("1"));
+        assert_eq!(r.get("DYNAMIC_TRACK", "SESSION_START"), Some("98"));
+        assert_eq!(r.get("WIND", "SPEED_KMH_MIN"), Some("6"));
+        assert_eq!(r.get("WIND", "SPEED_KMH_MAX"), Some("18"));
+        assert_eq!(r.get("RACE", "__CM_EXTENDED_PHYSICS"), Some("1"));
         assert_eq!(r.get("CAR_1", "MODEL"), Some("car_a"));
         assert_eq!(r.get("CAR_2", "MODEL"), Some("car_b"));
 

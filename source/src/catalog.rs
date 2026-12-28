@@ -4,6 +4,7 @@
 use crate::content::{self, parse_length_m, parse_track_json, MIN_TRACK_M};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -14,6 +15,8 @@ pub struct LayoutInfo {
     pub name: String,
     pub length_m: Option<f64>,
     pub pitboxes: Option<u32>,
+    pub width: String,
+    pub description: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -22,8 +25,146 @@ pub struct TrackInfo {
     pub name: String,
     pub country: String,
     pub city: String,
+    pub author: String,
+    pub year: Option<i32>,
+    pub description: String,
+    pub category: String,
     pub tags: Vec<String>,
     pub layouts: Vec<LayoutInfo>,
+}
+
+fn fold_char(c: char) -> char {
+    match c.to_lowercase().next().unwrap_or(c) {
+        'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        'ñ' => 'n',
+        other => other,
+    }
+}
+
+/// Content Manager / Windows Word Sort (`StrCmpLogicalW` / .NET `CurrentCultureIgnoreCase`):
+/// Hyphens `-` and apostrophes `'` are ignored in the primary pass (so `-BCRC` sorts under `B`
+/// and `ACF- Genesis` sorts before `ACF GT3`), primary symbols (`,`, `.`, `[`, `#`, `!`, `_`) come
+/// before digits (natural numeric order), which come before accent/case-folded letters.
+pub fn cm_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let ac: Vec<char> = a.chars().filter(|&c| c != '-' && c != '\'').collect();
+    let bc: Vec<char> = b.chars().filter(|&c| c != '-' && c != '\'').collect();
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < ac.len() && j < bc.len() {
+        let ca = ac[i];
+        let cb = bc[j];
+        let ka = if ca.is_ascii_digit() { 1u8 } else if ca.is_alphabetic() { 2 } else { 0 };
+        let kb = if cb.is_ascii_digit() { 1u8 } else if cb.is_alphabetic() { 2 } else { 0 };
+        if ka != kb {
+            return ka.cmp(&kb);
+        }
+        if ka == 1 {
+            let (si, sj) = (i, j);
+            while i < ac.len() && ac[i].is_ascii_digit() { i += 1; }
+            while j < bc.len() && bc[j].is_ascii_digit() { j += 1; }
+            let sa: String = ac[si..i].iter().collect();
+            let sb: String = bc[sj..j].iter().collect();
+            let na = sa.parse::<u128>().unwrap_or(0);
+            let nb = sb.parse::<u128>().unwrap_or(0);
+            match na.cmp(&nb) {
+                Ordering::Equal => match sa.len().cmp(&sb.len()) {
+                    Ordering::Equal => {}
+                    ord => return ord,
+                },
+                ord => return ord,
+            }
+        } else if ka == 2 {
+            let fa = fold_char(ca);
+            let fb = fold_char(cb);
+            if fa != fb {
+                return fa.cmp(&fb);
+            }
+            i += 1;
+            j += 1;
+        } else {
+            if ca != cb {
+                return ca.cmp(&cb);
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    ac.len().cmp(&bc.len()).then_with(|| a.cmp(b))
+}
+
+/// Classifies a track into one of 5 Gran Turismo-style categories:
+/// `"world"` | `"original"` | `"city"` | `"rally"` | `"freeroam"`
+pub fn classify_track_category(country: &str, name: &str, id: &str, tags: &[String], layouts: &[LayoutInfo]) -> &'static str {
+    let tags_l: Vec<String> = tags.iter().map(|t| t.trim().trim_start_matches('#').to_lowercase()).collect();
+    let hay = format!(" {} {} {} ", name.to_lowercase(), id.to_lowercase(), tags_l.join(" "));
+    let has_tag = |needles: &[&str]| tags_l.iter().any(|t| needles.iter().any(|n| t == n || t.contains(n)));
+    let has_text = |needles: &[&str]| needles.iter().any(|n| hay.contains(n));
+
+    // 1. Snow & Rally
+    if has_tag(&["rally", "gravel", "dirt", "snow", "ice", "offroad", "off-road", "wrc", "rallycross", "rx", "baja", "neve", "terra"])
+        || has_text(&["rally", "gravel", "dirt", "snow", "ice_ring", "ice arena", "offroad", "off-road", "wrc", "rallycross", "dakar", "baja", "subida", "pikes peak"])
+    {
+        return "rally";
+    }
+
+    // 2. Free Roam / Open World / Touge / Highway
+    if has_tag(&["freeroam", "free roam", "free-roam", "open world", "open-world", "highway", "touge", "mountain pass", "traffic", "traffic-planner", "cruising", "a2b"])
+        || has_text(&[
+            "freeroam", "free roam", "free-roam", "mapa livre", "open world", "shutoko", "shuto",
+            "srp", "highway", "expressway", "canyons", "la canyons", "lac", "pacific coast",
+            "mulholland", "union island", "bella vista", "high force", "azure coast", "balneario",
+            "balneário", "burnout", "forza horizon", "touge", "daikoku", "wangan", "belt parkway",
+            "fdr", "grandcentralsouth", "hanshin", "hiroshima", "ac_georgia", "ac_ny",
+            "bay area", "realparis", "endless floor", "clear lake", "clear_lake", "glencoe",
+            "glence", "fukuoka", "nagoya",
+        ])
+    {
+        return "freeroam";
+    }
+
+    // 3. City / Street Circuits
+    if has_tag(&["street", "city", "urban", "urbano"])
+        || has_text(&[
+            "street circuit", "city circuit", "monaco", "monte carlo", "baku", "macau", "macao",
+            "long beach", "singapore", "marina bay", "detroit", "las vegas", "miami", "pau",
+            "vila real", "surfers paradise", "adelaide", "albert park", "montjuic", "norisring",
+            "toronto", "jeddah", "tokyo r246", "seattle", "hong kong", "seoul", "barcelona-city",
+            "barcelona city", "barcelona cathedral", "st. petersburg", "st pete", "rome",
+            "london", "kowloon", "urban",
+        ])
+    {
+        return "city";
+    }
+
+    // 4. Original / Fictional Circuits
+    if country == "No Location"
+        || has_tag(&["fictional", "fantasy", "gran turismo", "gt sport", "gt4", "gt5", "gt6", "gt7", "hot wheels", "acceleracers", "carx", "trackmania"])
+        || has_text(&[
+            "fictional", "fantasy", "gran turismo", "ps2", "ps3", "gt4", "gt5", "gt6", "gt7",
+            "lago maggiore", "trial mountain", "deep forest", "high speed ring", "autumn ring",
+            "grand valley", "apricot hill", "mid-field", "midfield", "el capitan", "cape ring",
+            "dragon trail", "sardegna", "alsace", "blue moon bay", "broad bean", "kyoto driving park",
+            "special stage", "complex string", "black cat county", "ks_black_cat_county",
+            "ks_highlands", "highlands", "hot wheels", "acceleracers", "driftplayground",
+            "essington", "kameno", "sonyland", "bayview", "mario",
+        ])
+    {
+        return "original";
+    }
+
+    // Fallback: very long non-real-world-circuit maps (> 25 km and not Nordschleife/Isle of Man/Targa Florio) -> freeroam
+    let max_len = layouts.iter().filter_map(|l| l.length_m).fold(0.0_f64, f64::max);
+    if max_len > 26_000.0 && !has_text(&["nordschleife", "nurburgring", "nürburgring", "isle of man", "targa florio", "iom"]) {
+        return "freeroam";
+    }
+
+    // 5. World Circuits
+    "world"
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,6 +187,7 @@ pub struct CarInfo {
     pub badge_ok: bool,
     pub is_traffic: bool,
     pub variant_of: Option<String>,
+    pub created_ts: u64,
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -74,17 +216,299 @@ fn pitboxes_of(v: &Value) -> Option<u32> {
     .filter(|&n| n > 0 && n <= 128)
 }
 
+fn year_of(v: &Value) -> Option<i32> {
+    match v.get("year") {
+        Some(Value::Number(n)) => n.as_i64().map(|y| y as i32),
+        Some(Value::String(s)) => s.trim().parse::<i32>().ok(),
+        _ => None,
+    }
+    .filter(|&y| (1880..=2100).contains(&y))
+}
+
+/// Canonical real country lookup for aliases, native names, and ISO/IOC codes.
+fn canonical_real_country(raw: &str) -> Option<&'static str> {
+    let clean = raw
+        .trim()
+        .to_lowercase()
+        .replace('.', "")
+        .replace('_', " ");
+    let s = clean.trim();
+    if s.is_empty() {
+        return None;
+    }
+    match s {
+        "usa" | "us" | "america" | "united states" | "united states of america" | "eeuu" => Some("USA"),
+        "uk" | "gb" | "gbr" | "en" | "united kingdom" | "great britain" | "england" | "scotland" | "wales" | "northern ireland" | "britain" => Some("Great Britain"),
+        "brazil" | "brasil" | "braza" | "br" | "bra" => Some("Brazil"),
+        "germany" | "deutschland" | "alemanha" | "ger" | "deu" | "de" => Some("Germany"),
+        "italy" | "italia" | "itália" | "ita" | "it" => Some("Italy"),
+        "japan" | "japao" | "japão" | "nippon" | "jpn" | "jp" => Some("Japan"),
+        "france" | "franca" | "frança" | "fra" | "fr" | "tahiti" | "tahiti road" => Some("France"),
+        "spain" | "espana" | "españa" | "espanha" | "esp" | "es" => Some("Spain"),
+        "australia" | "aus" | "au" => Some("Australia"),
+        "austria" | "osterreich" | "österreich" | "aut" => Some("Austria"),
+        "azerbaijan" | "aze" => Some("Azerbaijan"),
+        "argentina" | "arg" => Some("Argentina"),
+        "bahrain" | "bhr" | "brn" => Some("Bahrain"),
+        "belgium" | "belgie" | "belgië" | "belgique" | "belgica" | "bélgica" | "bel" => Some("Belgium"),
+        "bosnia" | "bosnia and herzegovina" | "bih" => Some("Bosnia and Herzegovina"),
+        "bulgaria" | "bgr" => Some("Bulgaria"),
+        "canada" | "can" | "ca" => Some("Canada"),
+        "cayman islands" | "cay" => Some("Cayman Islands"),
+        "chile" | "chl" | "chi" => Some("Chile"),
+        "china" | "prc" | "chn" | "cn" => Some("China"),
+        "colombia" | "col" => Some("Colombia"),
+        "croatia" | "hrvatska" | "cro" | "hrv" => Some("Croatia"),
+        "cyprus" | "cyp" => Some("Cyprus"),
+        "czech republic" | "czech rep" | "czechia" | "ceska republika" | "česká republika" | "cze" => Some("Czech Republic"),
+        "denmark" | "danmark" | "dinamarca" | "den" | "dnk" => Some("Denmark"),
+        "ecuador" | "ecu" => Some("Ecuador"),
+        "egypt" | "egito" | "egy" => Some("Egypt"),
+        "el salvador" | "esa" => Some("El Salvador"),
+        "estonia" | "est" => Some("Estonia"),
+        "finland" | "suomi" | "finlandia" | "finlândia" | "fin" => Some("Finland"),
+        "georgia" | "geo" => Some("Georgia"),
+        "greece" | "grecia" | "grécia" | "gre" | "grc" => Some("Greece"),
+        "hong kong" | "hk" | "hkg" => Some("Hong Kong"),
+        "hungary" | "hungria" | "magyarorszag" | "hun" => Some("Hungary"),
+        "iceland" | "isl" => Some("Iceland"),
+        "india" | "ind" => Some("India"),
+        "indonesia" | "ina" | "idn" => Some("Indonesia"),
+        "ireland" | "irlanda" | "irl" => Some("Ireland"),
+        "israel" | "isr" => Some("Israel"),
+        "kenya" | "quenia" | "ken" => Some("Kenya"),
+        "korea" | "south korea" | "republic of korea" | "kor" => Some("South Korea"),
+        "latvia" | "lat" | "lva" => Some("Latvia"),
+        "lithuania" | "ltu" => Some("Lithuania"),
+        "luxembourg" | "lux" => Some("Luxembourg"),
+        "malaysia" | "malasia" | "malásia" | "mas" | "mys" => Some("Malaysia"),
+        "malta" | "mlt" => Some("Malta"),
+        "mexico" | "méxico" | "mex" => Some("Mexico"),
+        "monaco" | "mônaco" | "principality of monaco" | "mon" | "mco" => Some("Monaco"),
+        "morocco" | "marrocos" | "maroc" | "mar" => Some("Morocco"),
+        "netherlands" | "the netherlands" | "nederland" | "holland" | "holanda" | "ned" | "nld" | "nl" => Some("Netherlands"),
+        "new zealand" | "nova zelandia" | "nova zelândia" | "nz" | "nzl" => Some("New Zealand"),
+        "norway" | "norge" | "noruega" | "nor" => Some("Norway"),
+        "pakistan" | "pak" => Some("Pakistan"),
+        "peru" | "per" => Some("Peru"),
+        "philippines" | "phi" => Some("Philippines"),
+        "poland" | "polska" | "polonia" | "polônia" | "pol" => Some("Poland"),
+        "portugal" | "por" | "prt" => Some("Portugal"),
+        "qatar" | "catar" | "qat" => Some("Qatar"),
+        "romania" | "romenia" | "romênia" | "rou" | "rom" => Some("Romania"),
+        "russia" | "russian federation" | "russia federation" | "rússia" | "rus" | "ru" => Some("Russia"),
+        "saint vincent and the grenadines" | "st vincent" | "vin" => Some("Saint Vincent and the Grenadines"),
+        "san marino" | "smr" => Some("San Marino"),
+        "saudi arabia" | "arabia saudita" | "arábia saudita" | "ksa" | "sau" => Some("Saudi Arabia"),
+        "serbia" | "srb" => Some("Serbia"),
+        "singapore" | "cingapura" | "singapura" | "sin" | "sgp" => Some("Singapore"),
+        "slovakia" | "eslovaquia" | "svk" => Some("Slovakia"),
+        "slovenia" | "eslovenia" | "slo" | "svn" => Some("Slovenia"),
+        "south africa" | "africa do sul" | "áfrica do sul" | "rsa" | "zaf" => Some("South Africa"),
+        "sweden" | "sverige" | "suecia" | "suécia" | "swe" => Some("Sweden"),
+        "switzerland" | "schweiz" | "suisse" | "svizzera" | "suica" | "suíça" | "sui" | "che" => Some("Switzerland"),
+        "taiwan" | "twn" => Some("Taiwan"),
+        "thailand" | "tailandia" | "tailândia" | "tha" => Some("Thailand"),
+        "tunisia" | "tun" => Some("Tunisia"),
+        "turkey" | "turkiye" | "türkiye" | "turquia" | "tur" => Some("Turkey"),
+        "ukraine" | "ucrania" | "ucrânia" | "ukr" => Some("Ukraine"),
+        "united arab emirates" | "united arab emirate" | "uae" | "are" | "emirates" => Some("United Arab Emirates"),
+        "uruguay" | "uruguai" | "uru" | "ury" => Some("Uruguay"),
+        "venezuela" | "ven" => Some("Venezuela"),
+        "vietnam" | "vietna" | "vie" | "vnm" => Some("Vietnam"),
+        _ => None,
+    }
+}
+
+/// Infer a real country from city, state, or well-known track names when the track's `country`
+/// field is missing, blank, or filled with a modder/game label.
+fn infer_country_from_text(haystack: &str) -> Option<&'static str> {
+    let h = format!(" {} ", haystack.to_lowercase());
+    let has_any = |needles: &[&str]| needles.iter().any(|n| h.contains(n));
+
+    if has_any(&[
+        "los angeles", "new york", "new-york", "san francisco", "las vegas", "seattle",
+        "miami", "daytona", "sebring", "laguna seca", "long beach", "watkins glen",
+        "indianapolis", "detroit", "chicago", "california", "nevada", "texas", "florida",
+        "virginia", "michigan", "arizona", "colorado", "utah", "oregon", "washington",
+        "brooklyn", "manhattan", "road america", "road atlanta", "sonoma", "pikes peak",
+        "el capitan", "willow springs", "limerock", "lime rock", "mid-ohio", "mid ohio",
+        "barber motorsports", "homestead", "talladega", "charlotte", "pocono", "cota",
+    ]) {
+        return Some("USA");
+    }
+    if has_any(&[
+        "sao paulo", "são paulo", "rio de janeiro", "interlagos", "curitiba", "goiania",
+        "goiânia", "londrina", "cascavel", "balneario", "balneário", "brasilia", "brasília",
+        "belo horizonte", "porto alegre", "taruma", "tarumã", "velocitta", "velocittà",
+        "jacarepagua", "jacarepaguá", "campo grande", "florianopolis", "florianópolis",
+        "guaruja", "guarujá", "fortaleza", "salvador", "recife", "cuiaba", "cuiabá",
+        "mirandopolis", "mirandópolis", "deodoro", "santa catarina", "parana", "paraná",
+        "minas gerais",
+    ]) {
+        return Some("Brazil");
+    }
+    if has_any(&[
+        "tokyo", "tóquio", "osaka", "tsukuba", "suzuka", "fuji", "motegi", "ebisu",
+        "yokohama", "hiroshima", "kobe", "okayama", "sugo", "autopolis", "shibuya",
+        "shibuja", "ginza", "shuto", "daikoku", "hakone", "akina", "haruna", "irohazaka",
+        "gunsai", "nikko", "meihan", "bihoku", "sekia", "okinawa", "sapporo", "nagoya",
+        "kyoto", "matsuyama", "fukuoka",
+    ]) {
+        return Some("Japan");
+    }
+    if has_any(&[
+        "silverstone", "brands hatch", "donington", "oulton park", "snetterton",
+        "thruxton", "cadwell", "croft", "knockhill", "goodwood", "castle combe",
+        "london", "liverpool", "manchester", "birmingham", "edinburgh", "glasgow",
+        "forza horizon 4", "yorkshire", "kent", "derbyshire", "scotland", "england",
+    ]) {
+        return Some("Great Britain");
+    }
+    if has_any(&[
+        "nordschleife", "nurburgring", "nürburgring", "adenau", "hockenheim", "stuttgart",
+        "munich", "berlin", "hamburg", "oschersleben", "sachsenring", "lausitzring",
+        "norisring", "bilster berg", "avus", "solitude",
+    ]) {
+        return Some("Germany");
+    }
+    if has_any(&[
+        "monza", "imola", "mugello", "vallelunga", "misano", "magione", "trento",
+        "milan", "milano", "rome", "roma", "turin", "torino", "napoli", "florence",
+        "firenze", "venice", "venezia", "aosta", "pergusa", "varano", "franciacorta",
+        "adria", "targa florio", "sicily", "sicilia",
+    ]) {
+        return Some("Italy");
+    }
+    if has_any(&[
+        "le mans", "paris", "paul ricard", "magny-cours", "magny cours", "dijon",
+        "charade", "pau", "rouen", "reims", "nice", "lyon", "marseille", "cote d'azur",
+        "côte d'azur", "albi", "nogaro", "ledenon", "lédenon", "anneau du rhin",
+    ]) {
+        return Some("France");
+    }
+    if has_any(&[
+        "barcelona", "catalunya", "madrid", "jarama", "jerez", "valencia", "aragon",
+        "aragón", "motorland", "navarra", "ascari", "montjuic", "montjuïc", "asturias",
+        "montserrat", "tenerife", "ibiza",
+    ]) {
+        return Some("Spain");
+    }
+    if has_any(&["moskow", "moscow", "moscou", "sochi", "kazan", "karelia", "st petersburg", "smolensk"]) {
+        return Some("Russia");
+    }
+    if has_any(&["giza", "cairo", "alexandria", "pyramids"]) {
+        return Some("Egypt");
+    }
+    if has_any(&["jeddah", "riyadh", "dakar 2023", "dakar 23", "dirab", "qiddiya"]) {
+        return Some("Saudi Arabia");
+    }
+    if has_any(&["abu dhabi", "yas marina", "dubai"]) {
+        return Some("United Arab Emirates");
+    }
+    if has_any(&["bathurst", "melbourne", "sydney", "adelaide", "phillip island", "eastern creek", "sandown", "surfers paradise", "gold coast"]) {
+        return Some("Australia");
+    }
+    if has_any(&["montreal", "montréal", "toronto", "vancouver", "quebec", "mosport", "calabogie", "trois-rivieres"]) {
+        return Some("Canada");
+    }
+    if has_any(&["francorchamps", "zolder", "chimay", "mettet", "bruxelles", "brussels"]) {
+        return Some("Belgium");
+    }
+    if has_any(&["zandvoort", "assen", "amsterdam", "rotterdam", "apeldoorn"]) {
+        return Some("Netherlands");
+    }
+    if has_any(&["spielberg", "red bull ring", "salzburg", "salzburgring", "vienna", "wien", "rechberg"]) {
+        return Some("Austria");
+    }
+    if has_any(&["portimao", "portimão", "estoril", "algarve", "lisbon", "lisboa", "porto", "braga", "vila real"]) {
+        return Some("Portugal");
+    }
+    if has_any(&["monte carlo", "monaco"]) {
+        return Some("Monaco");
+    }
+    if has_any(&["buenos aires", "potrero", "termas de rio hondo", "cordoba", "córdoba", "rosario", "rafaela", "galvez"]) {
+        return Some("Argentina");
+    }
+    if has_any(&["mexico city", "ciudad de mexico", "hermanos rodriguez", "monterrey", "guadalajara"]) {
+        return Some("Mexico");
+    }
+    if has_any(&["tbilisi"]) {
+        return Some("Georgia");
+    }
+    if has_any(&["hong kong", "kowloon", "macau", "macao"]) {
+        return Some("Hong Kong");
+    }
+    if has_any(&["shanghai", "zhuhai", "beijing", "guangzhou", "chengdu", "ningbo"]) {
+        return Some("China");
+    }
+    if has_any(&["sepang", "kuala lumpur"]) {
+        return Some("Malaysia");
+    }
+    if has_any(&["mandalika", "jakarta", "sentul"]) {
+        return Some("Indonesia");
+    }
+    if has_any(&["budapest", "hungaroring", "mogyorod", "mogyoród"]) {
+        return Some("Hungary");
+    }
+    if has_any(&["brno", "prague", "praha", "most"]) {
+        return Some("Czech Republic");
+    }
+    if has_any(&["istanbul", "marmaris"]) {
+        return Some("Turkey");
+    }
+    if has_any(&["kyalami", "johannesburg", "cape town", "zwartkops"]) {
+        return Some("South Africa");
+    }
+    if has_any(&["helsinki", "ahvenisto", "alastaro", "kouvola"]) {
+        return Some("Finland");
+    }
+    if has_any(&["oslo", "rudskogen", "valerbanen"]) {
+        return Some("Norway");
+    }
+    if has_any(&["anderstorp", "mantorp", "knutstorp", "stockholm", "gothenburg"]) {
+        return Some("Sweden");
+    }
+    if has_any(&["lauterbrunnen", "grindelwald", "zurich", "geneva", "eiger", "bremgarten"]) {
+        return Some("Switzerland");
+    }
+    None
+}
+
 /// Country as the player should see it: empty/placeholder values become "N/A", common aliases and
 /// differently-cased spellings are merged ("America" and "usa" are the USA, "mexico" is Mexico).
 pub fn normalize_country(raw: &str) -> String {
     let t = raw.trim();
+    if let Some(real) = canonical_real_country(t) {
+        return real.to_string();
+    }
     match t.to_lowercase().as_str() {
-        "" | "blank" | "none" | "n/a" | "na" | "unknown" | "-" => "N/A".to_string(),
-        "america" | "us" | "usa" | "united states" | "united states of america" => "USA".to_string(),
-        "uk" | "united kingdom" | "great britain" | "gb" => "Great Britain".to_string(),
+        "" | "blank" | "none" | "n/a" | "na" | "unknown" | "unknow" | "-" => "N/A".to_string(),
         _ if t == t.to_lowercase() => t.split_whitespace().map(|w| { let mut c = w.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }).collect::<Vec<_>>().join(" "),
         _ => t.to_string(),
     }
+}
+
+/// Resolves a track's country to a canonical real country name (checking country, city, name, and id),
+/// or `"No Location"` when the track is fictional / has no identifiable real-world location.
+pub fn resolve_track_country(raw_country: &str, city: &str, name: &str, id: &str) -> String {
+    if let Some(real) = canonical_real_country(raw_country) {
+        return real.to_string();
+    }
+    if let Some(real) = canonical_real_country(city) {
+        return real.to_string();
+    }
+    if let Some(real) = infer_country_from_text(city) {
+        return real.to_string();
+    }
+    if let Some(real) = infer_country_from_text(raw_country) {
+        return real.to_string();
+    }
+    let combo = format!("{name} {id}");
+    if let Some(real) = infer_country_from_text(&combo) {
+        return real.to_string();
+    }
+    "No Location".to_string()
 }
 
 /// "Vallelunga - Classic" -> "Vallelunga" (the part before the layout name).
@@ -106,13 +530,27 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
         let mut meta: Option<Value> = None;
         if has_root {
             if let Some(v) = read_json(&ui.join("ui_track.json")) {
-                layouts.push(LayoutInfo { id: String::new(), name: text(&v, "name"), length_m: length_of(&v), pitboxes: pitboxes_of(&v) });
+                layouts.push(LayoutInfo {
+                    id: String::new(),
+                    name: text(&v, "name"),
+                    length_m: length_of(&v),
+                    pitboxes: pitboxes_of(&v),
+                    width: text(&v, "width"),
+                    description: text(&v, "description"),
+                });
                 meta = Some(v);
             }
         }
         for sub in subs {
             if let Some(v) = read_json(&ui.join(&sub).join("ui_track.json")) {
-                layouts.push(LayoutInfo { id: sub.clone(), name: text(&v, "name"), length_m: length_of(&v), pitboxes: pitboxes_of(&v) });
+                layouts.push(LayoutInfo {
+                    id: sub.clone(),
+                    name: text(&v, "name"),
+                    length_m: length_of(&v),
+                    pitboxes: pitboxes_of(&v),
+                    width: text(&v, "width"),
+                    description: text(&v, "description"),
+                });
                 if meta.is_none() {
                     meta = Some(v);
                 }
@@ -121,9 +559,13 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
         // A track whose description files cannot be read at all is still installed: list it by folder name.
         if meta.is_none() {
             if layouts.is_empty() {
-                layouts = if has_root { vec![LayoutInfo { id: String::new(), name: id.clone(), length_m: None, pitboxes: None }] } else { Vec::new() };
+                layouts = if has_root {
+                    vec![LayoutInfo { id: String::new(), name: id.clone(), length_m: None, pitboxes: None, width: String::new(), description: String::new() }]
+                } else {
+                    Vec::new()
+                };
                 for sub in content::track_layouts(ac, &id).1 {
-                    layouts.push(LayoutInfo { id: sub.clone(), name: sub, length_m: None, pitboxes: None });
+                    layouts.push(LayoutInfo { id: sub.clone(), name: sub, length_m: None, pitboxes: None, width: String::new(), description: String::new() });
                 }
             }
             if layouts.is_empty() {
@@ -133,21 +575,33 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
         let meta = meta.unwrap_or(Value::Null);
         let first_name = layouts.first().map(|l| l.name.clone()).unwrap_or_default();
         let name = if layouts.len() > 1 { base_name(&first_name) } else { first_name };
-        let country = normalize_country(&text(&meta, "country"));
-        let tags = meta
+        let display_name = if name.is_empty() { id.clone() } else { name };
+        let city_raw = text(&meta, "city");
+        let city = match city_raw.to_lowercase().as_str() {
+            "blank" | "none" | "n/a" | "unknown" | "unknow" | "-" => String::new(),
+            _ => city_raw,
+        };
+        let country = resolve_track_country(&text(&meta, "country"), &city, &display_name, &id);
+        let tags: Vec<String> = meta
             .get("tags")
             .and_then(|t| t.as_array())
             .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect())
             .unwrap_or_default();
+        let category = classify_track_category(&country, &display_name, &id, &tags, &layouts).to_string();
         out.push(TrackInfo {
-            name: if name.is_empty() { id.clone() } else { name },
+            name: display_name,
             id,
             country,
-            city: text(&meta, "city"),
+            city,
+            author: text(&meta, "author"),
+            year: year_of(&meta),
+            description: text(&meta, "description"),
+            category,
             tags,
             layouts,
         });
     }
+    out.sort_by(|a, b| cm_cmp(&a.name, &b.name));
     out
 }
 
@@ -588,14 +1042,14 @@ pub fn is_traffic_car(id: &str, name: &str, raw_brand: &str, raw_class: &str, ta
 
 pub fn brand_country(brand: &str) -> Option<&'static str> {
     match brand.trim().to_lowercase().as_str() {
-        "abarth" | "alfa romeo" | "autobianchi" | "dallara" | "de tomaso" | "ferrari" | "fiat"
+        "abarth" | "alfa romeo" | "autobianchi" | "cizeta" | "dallara" | "de tomaso" | "ferrari" | "fiat"
         | "italdesign" | "lamborghini" | "lancia" | "maserati" | "pagani" | "pininfarina"
         | "tatuus" | "ducati" | "aprilia" | "mv agusta" | "osella" | "bizzarrini" | "mazzanti" => Some("Italy"),
         "alpina" | "audi" | "bmw" | "gumpert" | "mercedes-benz" | "opel" | "porsche" | "ruf"
         | "smart" | "volkswagen" | "wiesmann" | "apollo" | "man" | "borgward" | "nsu" | "trabant" => Some("Germany"),
         "acura" | "daihatsu" | "datsun" | "dome" | "honda" | "infiniti" | "isuzu" | "kawasaki"
         | "lexus" | "mazda" | "mitsubishi" | "nissan" | "scion" | "subaru" | "suzuki" | "toyota"
-        | "yamaha" | "asl" | "tommykaira" | "mitsuoka" | "hino" | "ud trucks" => Some("Japan"),
+        | "yamaha" | "asl" | "autobacs" | "tommykaira" | "mitsuoka" | "hino" | "ud trucks" => Some("Japan"),
         "amc" | "buick" | "cadillac" | "chaparral" | "chevrolet" | "chrysler" | "dodge" | "ford"
         | "gmc" | "hennessey" | "hot wheels" | "hummer" | "jeep" | "lincoln" | "lucid" | "mercury"
         | "oldsmobile" | "panoz" | "plymouth" | "pontiac" | "ram" | "rivian" | "saleen" | "saturn"
@@ -603,7 +1057,7 @@ pub fn brand_country(brand: &str) -> Option<&'static str> {
         | "glickenhaus" | "peterbilt" | "kenworth" | "freightliner" => Some("USA"),
         "ariel" | "aston martin" | "austin" | "bac" | "bentley" | "brabham" | "caterham" | "chevron"
         | "cooper" | "ginetta" | "gordon murray" | "jaguar" | "land rover" | "lister" | "lola"
-        | "lotus" | "march" | "mclaren" | "mg" | "mini" | "morgan" | "morris" | "noble" | "peel"
+        | "lotus" | "lotus classic cars" | "march" | "marcos" | "mclaren" | "mg" | "mini" | "morgan" | "morris" | "noble" | "peel"
         | "radical" | "reliant" | "rolls-royce" | "rover" | "triumph" | "tvr" | "ultima" | "vauxhall"
         | "williams" | "tyrrell" | "brm" | "vanwall" | "triumph motorcycles" => Some("Great Britain"),
         "alpine" | "bugatti" | "citroen" | "citroën" | "delage" | "delahaye" | "ds" | "ligier"
@@ -616,7 +1070,8 @@ pub fn brand_country(brand: &str) -> Option<&'static str> {
         "rimac" => Some("Croatia"),
         "spyker" | "donkervoort" | "daf" => Some("Netherlands"),
         "holden" | "brabham automotive" | "elfin" => Some("Australia"),
-        "gurgel" | "puma" | "troller" | "miura" | "santa matilde" | "agrale" | "lobini" | "metal moro" => Some("Brazil"),
+        "gurgel" | "puma" | "troller" | "miura" | "santa matilde" | "agrale" | "lobini" | "metal moro" | "formula truck" => Some("Brazil"),
+        "berta" | "crespi" | "torino" | "pronello" | "bucci" | "anasagasti" => Some("Argentina"),
         "lada" | "moskvich" | "gaz" | "uaz" | "kamaz" | "marussia" | "zaz" => Some("Russia"),
         "byd" | "geely" | "mg motor" | "nio" | "xiaomi" | "lynk & co" | "hongqi" | "chery" | "gwm" => Some("China"),
         "dacia" => Some("Romania"),
@@ -633,7 +1088,8 @@ pub fn brand_country(brand: &str) -> Option<&'static str> {
 pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
     let (cars, _) = content::scan_cars(ac).unwrap_or_default();
     let cfg = crate::play::load_config();
-    cars.into_iter()
+    let mut out: Vec<CarInfo> = cars
+        .into_iter()
         .map(|c| {
             let skins = content::skins(ac, &c.id);
             let raw_brand = c.brand.trim().to_string();
@@ -646,13 +1102,18 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
                 .unwrap_or_else(|| normalize_brand(&raw_brand, &c.id, &c.name, &c.tags));
             let class = normalize_class(&raw_class, &brand, &c.id, &c.name, &c.tags, c.bhp);
             let is_traffic = is_traffic_car(&c.id, &c.name, &raw_brand, &raw_class, &c.tags);
-            let badge_ok = ac.join("content/cars").join(&c.id).join("ui/badge.png").is_file();
-            let norm_country = normalize_country(&c.country);
-            let country = if norm_country != "N/A" {
-                norm_country
-            } else {
-                brand_country(&brand).unwrap_or("N/A").to_string()
-            };
+            let car_dir = ac.join("content/cars").join(&c.id);
+            let badge_ok = car_dir.join("ui/badge.png").is_file();
+            let created_ts = fs::metadata(&car_dir)
+                .ok()
+                .and_then(|m| m.created().ok().or_else(|| m.modified().ok()))
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let country = canonical_real_country(&c.country)
+                .or_else(|| brand_country(&brand))
+                .unwrap_or("N/A")
+                .to_string();
             CarInfo {
                 class,
                 raw_class,
@@ -661,6 +1122,7 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
                 badge_ok,
                 is_traffic,
                 variant_of: c.parent.clone(),
+                created_ts,
                 id: c.id,
                 name: c.name,
                 brand,
@@ -673,27 +1135,39 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
                 weight_kg: c.weight_kg,
             }
         })
-        .collect()
+        .collect();
+    // Sort in Content Manager natural order by default
+    out.sort_by(|a, b| cm_cmp(&a.name, &b.name));
+    out
 }
 
 /// (country, AC flag file names to try in content/gui/NationFlags). AC itself uses IOC-style codes.
 const NATIONS: &[(&str, &[&str])] = &[
     ("Australia", &["AUS"]), ("Austria", &["AUT"]), ("Azerbaijan", &["AZE"]), ("Bahrain", &["BRN", "BHR"]),
-    ("Belgium", &["BEL"]), ("Brazil", &["BRA"]), ("Canada", &["CAN"]), ("China", &["CHN"]),
-    ("Croatia", &["CRO", "HRV"]), ("Czech Republic", &["CZE"]), ("Czech Rep.", &["CZE"]), ("Denmark", &["DEN", "DNK"]),
-    ("Finland", &["FIN"]), ("France", &["FRA"]), ("Germany", &["GER", "DEU"]), ("Great Britain", &["GBR"]),
+    ("Belgium", &["BEL"]), ("Bosnia and Herzegovina", &["BIH"]), ("Brazil", &["BRA"]), ("Bulgaria", &["BUL", "BGR"]),
+    ("Canada", &["CAN"]), ("Cayman Islands", &["CAY", "CYM"]), ("China", &["CHN"]),
+    ("Croatia", &["CRO", "HRV"]), ("Cyprus", &["CYP"]), ("Czech Republic", &["CZE"]), ("Czech Rep.", &["CZE"]),
+    ("Denmark", &["DEN", "DNK"]), ("Ecuador", &["ECU"]), ("Egypt", &["EGY"]), ("El Salvador", &["ESA", "SLV"]),
+    ("Estonia", &["EST"]), ("Finland", &["FIN"]), ("France", &["FRA"]), ("Georgia", &["GEO"]),
+    ("Germany", &["GER", "DEU"]), ("Great Britain", &["GBR"]),
     ("United Kingdom", &["GBR"]), ("England", &["GBR"]), ("Wales", &["GBR"]), ("Scotland", &["GBR"]),
-    ("Greece", &["GRE", "GRC"]), ("Hungary", &["HUN"]), ("India", &["IND"]), ("Indonesia", &["INA", "IDN"]),
-    ("Ireland", &["IRL"]), ("Israel", &["ISR"]), ("Italy", &["ITA"]), ("Japan", &["JPN"]),
-    ("Korea", &["KOR"]), ("South Korea", &["KOR"]), ("Malaysia", &["MAS", "MYS"]), ("Mexico", &["MEX"]),
+    ("Greece", &["GRE", "GRC"]), ("Hong Kong", &["HKG"]), ("Hungary", &["HUN"]), ("Iceland", &["ISL"]),
+    ("India", &["IND"]), ("Indonesia", &["INA", "IDN"]),
+    ("Ireland", &["IRL"]), ("Israel", &["ISR"]), ("Italy", &["ITA"]), ("Japan", &["JPN"]), ("Kenya", &["KEN"]),
+    ("Korea", &["KOR"]), ("South Korea", &["KOR"]), ("Latvia", &["LAT", "LVA"]), ("Lithuania", &["LTU"]),
+    ("Luxembourg", &["LUX"]), ("Malaysia", &["MAS", "MYS"]), ("Malta", &["MLT"]), ("Mexico", &["MEX"]),
     ("Monaco", &["MON", "MCO"]), ("Morocco", &["MAR"]), ("Netherlands", &["NED", "NLD"]), ("New Zealand", &["NZL"]),
-    ("Norway", &["NOR"]), ("Poland", &["POL"]), ("Portugal", &["POR", "PRT"]), ("Qatar", &["QAT"]),
-    ("Romania", &["ROU", "ROM"]), ("Russia", &["RUS"]), ("Saudi Arabia", &["KSA", "SAU"]), ("Serbia", &["SRB"]),
+    ("Norway", &["NOR"]), ("Pakistan", &["PAK"]), ("Peru", &["PER"]), ("Philippines", &["PHI", "PHL"]),
+    ("Poland", &["POL"]), ("Portugal", &["POR", "PRT"]), ("Qatar", &["QAT"]),
+    ("Romania", &["ROU", "ROM"]), ("Russia", &["RUS"]), ("Saint Vincent and the Grenadines", &["VIN", "VCT"]),
+    ("San Marino", &["SMR"]), ("Saudi Arabia", &["KSA", "SAU"]), ("Serbia", &["SRB"]),
     ("Singapore", &["SIN", "SGP"]), ("Slovakia", &["SVK"]), ("Slovenia", &["SLO", "SVN"]), ("South Africa", &["RSA", "ZAF"]),
-    ("Spain", &["ESP"]), ("Sweden", &["SWE"]), ("Switzerland", &["SUI", "CHE"]), ("Thailand", &["THA"]),
-    ("Turkey", &["TUR"]), ("United Arab Emirates", &["UAE", "ARE"]), ("United Arab Emirate", &["UAE", "ARE"]),
+    ("Spain", &["ESP"]), ("Sweden", &["SWE"]), ("Switzerland", &["SUI", "CHE"]), ("Taiwan", &["TPE", "TWN"]),
+    ("Thailand", &["THA"]), ("Tunisia", &["TUN"]), ("Turkey", &["TUR"]), ("Ukraine", &["UKR"]),
+    ("United Arab Emirates", &["UAE", "ARE"]), ("United Arab Emirate", &["UAE", "ARE"]),
     ("UAE", &["UAE", "ARE"]), ("USA", &["USA"]), ("United States", &["USA"]), ("Argentina", &["ARG"]),
-    ("Chile", &["CHI", "CHL"]), ("Colombia", &["COL"]), ("Uruguay", &["URU", "URY"]), ("Vietnam", &["VIE", "VNM"]),
+    ("Chile", &["CHI", "CHL"]), ("Colombia", &["COL"]), ("Uruguay", &["URU", "URY"]), ("Venezuela", &["VEN"]),
+    ("Vietnam", &["VIE", "VNM"]),
 ];
 
 /// File stems (without .png) that may hold a country's flag, most likely first.
@@ -824,6 +1298,428 @@ pub fn cm_ratings_path() -> Option<std::path::PathBuf> {
     if p.is_file() { Some(p) } else { None }
 }
 
+/// Locates `%LOCALAPPDATA%\AcTools Content Manager\Values.data` (or `Centrale.data` fallback).
+pub fn cm_values_path() -> Option<std::path::PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    let base = std::path::PathBuf::from(local).join("AcTools Content Manager");
+    for name in ["Values.data", "Centrale.data"] {
+        let p = base.join(name);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CmPinnedCarTab {
+    pub title: String,
+    pub filter: String,
+    pub kind: String,
+    pub car_ids: Vec<String>,
+}
+
+fn cm_percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if b[i] == b'+' { b' ' } else { b[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Parses `.selectCar/pinned` (or `.selectTrack/pinned`) from Content Manager's `Values.data`
+/// into `(title, decoded_filter)` entries in the exact pinned order.
+pub fn parse_cm_pinned_tabs(values_text: &str, key: &str) -> Vec<(String, String)> {
+    let prefix = format!("{key}\t");
+    let Some(val) = values_text.lines().find_map(|l| l.strip_prefix(&prefix)) else {
+        return Vec::new();
+    };
+    // CM separates pinned entries with literal `\n` (not preceded by `\`)
+    // and separates title/uri within an entry with `\\n`.
+    let bytes = val.as_bytes();
+    let mut entries: Vec<&str> = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'\\' && bytes[i + 1] == b'n' {
+            let prev_backslash = i > 0 && bytes[i - 1] == b'\\';
+            if !prev_backslash {
+                entries.push(&val[start..i]);
+                i += 2;
+                start = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    if start < val.len() {
+        entries.push(&val[start..]);
+    }
+
+    let mut out = Vec::new();
+    for entry in entries {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let (raw_title, url) = match entry.split_once(r"\\n") {
+            Some((t, u)) => (t.trim(), u.trim()),
+            None => (entry, ""),
+        };
+        let mut filter = String::new();
+        let mut url_title = String::new();
+        if let Some((_, query)) = url.split_once('?') {
+            for pair in query.split('&') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    if k.eq_ignore_ascii_case("Filter") {
+                        filter = cm_percent_decode(v);
+                    } else if k.eq_ignore_ascii_case("Title") {
+                        url_title = cm_percent_decode(v);
+                    }
+                }
+            }
+        }
+        let title = if !raw_title.is_empty() {
+            raw_title.to_string()
+        } else if !url_title.is_empty() {
+            url_title
+        } else {
+            filter.clone()
+        };
+        if !title.is_empty() && !filter.is_empty() {
+            out.push((title, filter));
+        }
+    }
+    out
+}
+
+/// Reads `Settings.ContentSettings.NewContentPeriod` from `Values.data` (in days, default 7).
+pub fn parse_cm_new_period_days(values_text: &str) -> u64 {
+    for line in values_text.lines() {
+        if let Some(v) = line.strip_prefix("Settings.ContentSettings.NewContentPeriod\t") {
+            let v = v.trim();
+            if let Some((days_str, _)) = v.split_once('.') {
+                if let Ok(d) = days_str.trim().parse::<u64>() {
+                    return d.max(1);
+                }
+            } else if let Ok(d) = v.parse::<u64>() {
+                return d.max(1);
+            }
+        }
+    }
+    7
+}
+
+/// Extracts numeric car ratings and favourite flags from CM's `Ratings.data` (keys lowercased).
+pub fn parse_cm_car_ratings_map(text: &str) -> (BTreeMap<String, f64>, std::collections::BTreeSet<String>) {
+    let mut ratings = BTreeMap::new();
+    let mut favs = std::collections::BTreeSet::new();
+    for line in text.lines() {
+        let Some((key, val)) = line.split_once('\t') else { continue };
+        let Some(rest) = key.strip_prefix("CarObject:") else { continue };
+        let Some((id, field)) = rest.rsplit_once(':') else { continue };
+        let id_l = id.trim().to_lowercase();
+        let val = val.trim();
+        if id_l.is_empty() {
+            continue;
+        }
+        match field {
+            "rating" => {
+                if let Ok(n) = val.parse::<f64>() {
+                    ratings.insert(id_l, n);
+                }
+            }
+            "favourite" if val == "1" || val.eq_ignore_ascii_case("true") => {
+                favs.insert(id_l);
+            }
+            _ => {}
+        }
+    }
+    (ratings, favs)
+}
+
+fn cm_num_match(actual: f64, op: &str, target: f64) -> bool {
+    match op {
+        "≈" | "~" => (actual - target).abs() <= 0.5,
+        ">=" | "≥" => actual >= target,
+        "<=" | "≤" => actual <= target,
+        ">" => actual > target,
+        "<" => actual < target,
+        "!=" | "≠" => (actual - target).abs() > 1e-6,
+        _ => (actual - target).abs() <= 0.5,
+    }
+}
+
+fn split_num_expr(s: &str) -> Option<(&str, f64)> {
+    let s = s.trim();
+    for op in ["≥", "≤", "≠", "≈", ">=", "<=", "!=", "=", ":", ">", "<", "~"] {
+        if let Some(rest) = s.strip_prefix(op) {
+            if let Ok(n) = rest.trim().parse::<f64>() {
+                return Some((op, n));
+            }
+        }
+    }
+    s.parse::<f64>().ok().map(|n| ("=", n))
+}
+
+fn eval_cm_atom(atom: &str, car: &CarInfo, rating: f64, is_fav: bool, is_new: bool) -> bool {
+    let a = atom.trim();
+    if a.is_empty() {
+        return true;
+    }
+    let a = a.trim_matches('"').trim();
+    let al = a.to_lowercase();
+
+    // Flag checks
+    if al == "enabled+" || al == "enabled" || al == "*" {
+        return true;
+    }
+    if al == "enabled-" {
+        return false;
+    }
+    if al == "new+" || al == "new" {
+        return is_new;
+    }
+    if al == "new-" {
+        return !is_new;
+    }
+    if al == "favourite+" || al == "favorite+" || al == "fav+" {
+        return is_fav;
+    }
+    if al == "favourite-" || al == "favorite-" || al == "fav-" {
+        return !is_fav;
+    }
+
+    // Numeric comparisons without colon: rating≈5, rating>=4, year>=2020, power>500
+    for (prefix, val_opt) in [
+        ("rating", Some(rating)),
+        ("year", car.year.map(|y| y as f64)),
+        ("power", car.bhp),
+        ("bhp", car.bhp),
+        ("weight", car.weight_kg),
+    ] {
+        if let Some(rest) = al.strip_prefix(prefix) {
+            let rest = rest.trim();
+            if rest.starts_with(['≈', '~', '>', '<', '=', '!', '≥', '≤', '≠', ':']) {
+                if let Some((op, target)) = split_num_expr(rest) {
+                    return val_opt.map(|v| cm_num_match(v, op, target)).unwrap_or(false);
+                }
+            }
+        }
+    }
+
+    // Key:Value filters
+    if let Some((k, v)) = a.split_once(':') {
+        let kl = k.trim().to_lowercase();
+        let vl = v.trim().trim_matches('"').to_lowercase();
+        match kl.as_str() {
+            "tag" | "tags" => {
+                return car.tags.iter().any(|t| t.trim().to_lowercase() == vl);
+            }
+            "brand" | "make" => {
+                return car.raw_brand.trim().to_lowercase() == vl
+                    || car.brand.trim().to_lowercase() == vl;
+            }
+            "author" => {
+                return !vl.is_empty() && car.author.to_lowercase().contains(&vl);
+            }
+            "class" => {
+                return car.raw_class.trim().to_lowercase() == vl
+                    || car.class.trim().to_lowercase() == vl;
+            }
+            "country" => {
+                return car.country.trim().to_lowercase() == vl;
+            }
+            "name" => {
+                return car.name.to_lowercase().contains(&vl);
+            }
+            "id" => {
+                return car.id.to_lowercase().contains(&vl);
+            }
+            "rating" => {
+                if let Some((op, target)) = split_num_expr(&vl) {
+                    return cm_num_match(rating, op, target);
+                }
+            }
+            "year" => {
+                if let Some((op, target)) = split_num_expr(&vl) {
+                    return car.year.map(|y| cm_num_match(y as f64, op, target)).unwrap_or(false);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Shorthand `#tag`
+    if let Some(tag_part) = a.strip_prefix('#') {
+        let tl = tag_part.trim().to_lowercase();
+        return car.tags.iter().any(|t| {
+            let x = t.trim().to_lowercase();
+            x == tl || x == al
+        });
+    }
+
+    // Bare text fallback
+    car.name.to_lowercase().contains(&al)
+        || car.id.to_lowercase().contains(&al)
+        || car.brand.to_lowercase().contains(&al)
+        || car.raw_brand.to_lowercase().contains(&al)
+        || car.author.to_lowercase().contains(&al)
+        || car.tags.iter().any(|t| t.to_lowercase().contains(&al))
+}
+
+fn split_top_level<'a>(s: &'a str, sep: char) -> Vec<&'a str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut in_quotes = false;
+    let mut start = 0usize;
+    for (idx, ch) in s.char_indices() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            '(' if !in_quotes => depth += 1,
+            ')' if !in_quotes => depth = (depth - 1).max(0),
+            c if c == sep && !in_quotes && depth == 0 => {
+                parts.push(&s[start..idx]);
+                start = idx + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    parts.push(&s[start..]);
+    parts
+}
+
+/// Evaluates a Content Manager filter query (e.g. `enabled+&tag:#NFS`, `rating≈5`,
+/// `enabled+&(author:VRC)`, `enabled+&(new+)`) against a `CarInfo`.
+pub fn eval_cm_car_filter(filter: &str, car: &CarInfo, rating: f64, is_fav: bool, is_new: bool) -> bool {
+    let mut s = filter.trim();
+    if s.is_empty() {
+        return true;
+    }
+    // Strip balanced outer parentheses
+    loop {
+        if s.starts_with('(') && s.ends_with(')') {
+            let mut depth = 0i32;
+            let mut wraps_all = true;
+            for (idx, ch) in s.char_indices() {
+                if ch == '(' {
+                    depth += 1;
+                } else if ch == ')' {
+                    depth -= 1;
+                    if depth == 0 && idx + 1 < s.len() {
+                        wraps_all = false;
+                        break;
+                    }
+                }
+            }
+            if wraps_all {
+                s = s[1..s.len() - 1].trim();
+                continue;
+            }
+        }
+        break;
+    }
+
+    // OR (`|` or `,`)
+    let or_parts = split_top_level(s, '|');
+    if or_parts.len() > 1 {
+        return or_parts.iter().any(|p| eval_cm_car_filter(p, car, rating, is_fav, is_new));
+    }
+    // AND (`&`)
+    let and_parts = split_top_level(s, '&');
+    if and_parts.len() > 1 {
+        return and_parts.iter().all(|p| eval_cm_car_filter(p, car, rating, is_fav, is_new));
+    }
+    // NOT (`!`)
+    if let Some(rest) = s.strip_prefix('!') {
+        return !eval_cm_car_filter(rest, car, rating, is_fav, is_new);
+    }
+    eval_cm_atom(s, car, rating, is_fav, is_new)
+}
+
+fn classify_cm_pin_kind(filter: &str) -> String {
+    let fl = filter.to_lowercase();
+    if fl.contains("rating") || fl.contains("favourite") || fl.contains("favorite") || fl.contains("fav+") {
+        "rating".into()
+    } else if fl.contains("new+") {
+        "new".into()
+    } else if fl.contains("brand:") {
+        "brand".into()
+    } else if fl.contains("author:") {
+        "author".into()
+    } else if fl.contains("tag:") || fl.trim_start().starts_with('#') {
+        "tag".into()
+    } else {
+        "filter".into()
+    }
+}
+
+/// Loads pinned car categories from Content Manager's `Values.data` (`.selectCar/pinned`)
+/// and resolves matching installed cars (with skins > 0) for each pinned tab.
+pub fn load_cm_pinned_cars(
+    cars: &[CarInfo],
+    local_ratings: &BTreeMap<String, u8>,
+    local_favs: &[String],
+) -> Vec<CmPinnedCarTab> {
+    let Some(vpath) = cm_values_path() else {
+        return Vec::new();
+    };
+    let Ok(vraw) = fs::read(&vpath) else {
+        return Vec::new();
+    };
+    let Ok(vtext) = decompress_cm_storage(&vraw) else {
+        return Vec::new();
+    };
+    let pinned = parse_cm_pinned_tabs(&vtext, ".selectCar/pinned");
+    if pinned.is_empty() {
+        return Vec::new();
+    }
+    let new_period_secs = parse_cm_new_period_days(&vtext).saturating_mul(86_400);
+    let now_ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let (cm_ratings, cm_favs) = cm_ratings_path()
+        .and_then(|p| fs::read(&p).ok())
+        .and_then(|raw| decompress_cm_storage(&raw).ok())
+        .map(|t| parse_cm_car_ratings_map(&t))
+        .unwrap_or_default();
+    let local_fav_set: std::collections::BTreeSet<String> = local_favs.iter().map(|s| s.to_lowercase()).collect();
+
+    pinned
+        .into_iter()
+        .map(|(title, filter)| {
+            let kind = classify_cm_pin_kind(&filter);
+            let mut car_ids = Vec::new();
+            for car in cars.iter().filter(|c| c.skins > 0) {
+                let id_l = car.id.to_lowercase();
+                let rating = local_ratings
+                    .get(&car.id)
+                    .map(|&r| r as f64)
+                    .or_else(|| cm_ratings.get(&id_l).copied())
+                    .unwrap_or(0.0);
+                let is_fav = local_fav_set.contains(&id_l) || cm_favs.contains(&id_l);
+                let is_new = car.created_ts > 0 && now_ts.saturating_sub(car.created_ts) <= new_period_secs;
+                if eval_cm_car_filter(&filter, car, rating, is_fav, is_new) {
+                    car_ids.push(car.id.clone());
+                }
+            }
+            CmPinnedCarTab { title, filter, kind, car_ids }
+        })
+        .collect()
+}
+
 /// Locates `%LOCALAPPDATA%\AcTools Content Manager\Presets\Race Grids` on Windows.
 pub fn cm_race_grids_dir() -> Option<std::path::PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA")?;
@@ -838,6 +1734,12 @@ pub fn cm_race_grids_dir() -> Option<std::path::PathBuf> {
 pub struct CmGridEntry {
     pub car: String,
     pub skin: Option<String>,
+    pub name: Option<String>,
+    pub nationality: Option<String>,
+    pub ai_level: Option<u32>,
+    pub ai_aggression: Option<u32>,
+    pub ballast: u32,
+    pub restrictor: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -849,12 +1751,16 @@ pub struct CmRaceGrid {
     pub opponents_number: Option<usize>,
     pub ai_level: Option<u32>,
     pub ai_aggression: Option<u32>,
+    pub sequential_skins: bool,
+    pub player_ballast: u32,
+    pub player_restrictor: u32,
 }
 
 pub fn parse_cm_race_grid(name: &str, text: &str, installed_cars: &std::collections::BTreeSet<&str>) -> Option<CmRaceGrid> {
     let v = content::parse_lenient(text).ok()?;
     let car_ids = v.get("CarIds").and_then(|x| x.as_array())?;
     let skin_ids = v.get("SkinIds").and_then(|x| x.as_array());
+    let details = v.get("CandidateDetails").and_then(|x| x.as_array());
     let total_count = car_ids.len();
     let mut entries = Vec::new();
     for (i, cid_val) in car_ids.iter().enumerate() {
@@ -867,11 +1773,30 @@ pub fn parse_cm_race_grid(name: &str, text: &str, installed_cars: &std::collecti
             .and_then(|x| x.as_str())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        entries.push(CmGridEntry { car: cid.to_string(), skin });
+        let det = details.and_then(|a| a.get(i));
+        let d_name = det.and_then(|d| d.get("name")).and_then(|x| x.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let d_nat = det.and_then(|d| d.get("nationality")).and_then(|x| x.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let d_lvl = det.and_then(|d| d.get("ai_level")).and_then(|x| x.as_u64()).map(|n| (n as u32).clamp(50, 100));
+        let d_agg = det.and_then(|d| d.get("ai_aggression")).and_then(|x| x.as_u64()).map(|n| (n as u32).clamp(0, 100));
+        let d_bal = det.and_then(|d| d.get("ballast")).and_then(|x| x.as_u64()).map(|n| (n as u32).min(500)).unwrap_or(0);
+        let d_res = det.and_then(|d| d.get("restrictor")).and_then(|x| x.as_u64()).map(|n| (n as u32).min(100)).unwrap_or(0);
+        entries.push(CmGridEntry {
+            car: cid.to_string(),
+            skin,
+            name: d_name,
+            nationality: d_nat,
+            ai_level: d_lvl,
+            ai_aggression: d_agg,
+            ballast: d_bal,
+            restrictor: d_res,
+        });
     }
     let opponents_number = v.get("OpponentsNumber").and_then(|x| x.as_u64()).map(|n| n as usize);
     let ai_level = v.get("AiLevel").and_then(|x| x.as_f64()).map(|n| n.round().clamp(70.0, 100.0) as u32);
     let ai_aggression = v.get("AiAggression").and_then(|x| x.as_f64()).map(|n| n.round().clamp(0.0, 100.0) as u32);
+    let sequential_skins = v.get("SequentialSkins").and_then(|x| x.as_bool()).unwrap_or(false);
+    let player_ballast = v.get("PlayerBallast").and_then(|x| x.as_u64()).map(|n| (n as u32).min(500)).unwrap_or(0);
+    let player_restrictor = v.get("PlayerRestrictor").and_then(|x| x.as_u64()).map(|n| (n as u32).min(100)).unwrap_or(0);
     Some(CmRaceGrid {
         name: name.to_string(),
         installed_count: entries.len(),
@@ -880,7 +1805,151 @@ pub fn parse_cm_race_grid(name: &str, text: &str, installed_cars: &std::collecti
         opponents_number,
         ai_level,
         ai_aggression,
+        sequential_skins,
+        player_ballast,
+        player_restrictor,
     })
+}
+
+/// Saves a Race Grid preset as `<name>.cmpreset` in Content Manager's Race Grids folder,
+/// keeping full compatibility with Content Manager's JSON schema while storing extra per-car overrides.
+pub fn save_cm_race_grid(name: &str, body: &Value) -> Result<(), String> {
+    let clean: String = name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect();
+    let clean = clean.trim().trim_end_matches('.').to_string();
+    if clean.is_empty() {
+        return Err("invalid preset name".into());
+    }
+    let dir = cm_race_grids_dir().or_else(|| {
+        let local = std::env::var_os("LOCALAPPDATA")?;
+        let p = std::path::PathBuf::from(local)
+            .join("AcTools Content Manager")
+            .join("Presets")
+            .join("Race Grids");
+        let _ = fs::create_dir_all(&p);
+        Some(p)
+    }).ok_or_else(|| "cannot locate Race Grids preset folder".to_string())?;
+    let path = dir.join(format!("{clean}.cmpreset"));
+
+    let mut obj = fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| content::parse_lenient(&t).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+
+    let entries = body.get("entries").and_then(|x| x.as_array()).ok_or_else(|| "missing entries".to_string())?;
+    let mut car_ids = Vec::with_capacity(entries.len());
+    let mut skin_ids = Vec::with_capacity(entries.len());
+    let mut details = Vec::with_capacity(entries.len());
+    for en in entries {
+        let Some(cid) = en.get("car").and_then(|x| x.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty()) else { continue };
+        let skin = en.get("skin").and_then(|x| x.as_str()).map(|s| s.trim()).unwrap_or("");
+        car_ids.push(serde_json::json!(cid));
+        skin_ids.push(serde_json::json!(skin));
+        details.push(serde_json::json!({
+            "name": en.get("name").and_then(|x| x.as_str()).unwrap_or("").trim(),
+            "nationality": en.get("nationality").and_then(|x| x.as_str()).unwrap_or("").trim(),
+            "ai_level": en.get("ai_level").and_then(|x| x.as_u64()),
+            "ai_aggression": en.get("ai_aggression").and_then(|x| x.as_u64()),
+            "ballast": en.get("ballast").and_then(|x| x.as_u64()).unwrap_or(0),
+            "restrictor": en.get("restrictor").and_then(|x| x.as_u64()).unwrap_or(0),
+        }));
+    }
+    obj.insert("ModeId".into(), serde_json::json!("custom"));
+    obj.entry("FilterValue").or_insert_with(|| serde_json::json!(""));
+    obj.insert("CarIds".into(), Value::Array(car_ids));
+    obj.insert("SkinIds".into(), Value::Array(skin_ids));
+    obj.insert("CandidateDetails".into(), Value::Array(details));
+    if let Some(shuf) = body.get("shuffle").and_then(|x| x.as_bool()) {
+        obj.insert("ShuffleCandidates".into(), serde_json::json!(shuf));
+    }
+    if let Some(seq) = body.get("sequential_skins").and_then(|x| x.as_bool()) {
+        obj.insert("SequentialSkins".into(), serde_json::json!(seq));
+    }
+    if let Some(n) = body.get("opponents_number").and_then(|x| x.as_u64()) {
+        obj.insert("OpponentsNumber".into(), serde_json::json!(n));
+    }
+    if let Some(lvl) = body.get("ai_level").and_then(|x| x.as_f64()) {
+        obj.insert("AiLevel".into(), serde_json::json!(lvl));
+    }
+    if let Some(agg) = body.get("ai_aggression").and_then(|x| x.as_f64()) {
+        obj.insert("AiAggression".into(), serde_json::json!(agg));
+    }
+    if let Some(pb) = body.get("player_ballast").and_then(|x| x.as_u64()) {
+        obj.insert("PlayerBallast".into(), serde_json::json!(pb.min(500)));
+    }
+    if let Some(pr) = body.get("player_restrictor").and_then(|x| x.as_u64()) {
+        obj.insert("PlayerRestrictor".into(), serde_json::json!(pr.min(100)));
+    }
+    let text = serde_json::to_string(&Value::Object(obj)).map_err(|e| e.to_string())?;
+    fs::write(&path, text).map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CustomModeInfo {
+    pub id: String,
+    pub name: String,
+    pub author: String,
+    pub description: String,
+    pub base_mode: String,
+    pub start_type: String,
+    pub ai_limit: Option<usize>,
+    pub force_extended_physics: bool,
+}
+
+/// Scans CSP Lua New Modes in `<ac>/extension/lua/new-modes/*/manifest.ini`.
+pub fn scan_custom_modes(ac: &Path) -> Vec<CustomModeInfo> {
+    let dir = ac.join("extension").join("lua").join("new-modes");
+    let Ok(rd) = fs::read_dir(&dir) else { return Vec::new() };
+    let mut out = Vec::new();
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let Some(id) = p.file_name().and_then(|s| s.to_str()).map(|s| s.to_string()) else { continue };
+        if id.starts_with('_') || id.starts_with('.') {
+            continue;
+        }
+        let manifest = p.join("manifest.ini");
+        let Ok(raw) = fs::read_to_string(&manifest) else { continue };
+        let ini = crate::ini::Ini::parse(&raw);
+        let name = ini.get("ABOUT", "NAME").map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(&id).to_string();
+        let author = ini.get("ABOUT", "AUTHOR").map(|s| s.trim().to_string()).unwrap_or_default();
+        let description = ini.get("ABOUT", "DESCRIPTION").map(|s| s.trim().to_string()).unwrap_or_default();
+        let base_mode = ini
+            .get("RULES", "BASE_MODE")
+            .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "PRACTICE".to_string());
+        let start_type = ini
+            .get("RULES", "START_TYPE")
+            .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| if base_mode == "HOTLAP" { "HOTLAP_START".to_string() } else if base_mode == "RACE" { "START".to_string() } else { "PIT".to_string() });
+        let ai_limit = ini
+            .get("RULES", "AI_LIMIT")
+            .and_then(|s| s.split(';').next().unwrap_or("").trim().parse::<usize>().ok());
+        let force_extended_physics = ini
+            .get("TWEAKS", "FORCE_EXTENDED_PHYSICS")
+            .map(|s| s.split(';').next().unwrap_or("").trim() == "1")
+            .unwrap_or(false);
+        out.push(CustomModeInfo {
+            id,
+            name,
+            author,
+            description,
+            base_mode,
+            start_type,
+            ai_limit,
+            force_extended_physics,
+        });
+    }
+    out.sort_by(|a, b| cm_cmp(&a.name, &b.name));
+    out
 }
 
 pub fn scan_cm_race_grids(cars: &[CarInfo]) -> Vec<CmRaceGrid> {
@@ -901,7 +1970,7 @@ pub fn scan_cm_race_grids(cars: &[CarInfo]) -> Vec<CmRaceGrid> {
             }
         }
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by(|a, b| cm_cmp(&a.name, &b.name));
     out
 }
 
@@ -936,15 +2005,15 @@ mod tests {
         fs::create_dir_all(t.join("broken/ui")).unwrap();
         let tracks = scan_tracks(&ac);
         let ids: Vec<_> = tracks.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(ids, vec!["cadwell", "ks_vallelunga", "mystery"]);
-        let v = &tracks[1];
+        assert_eq!(ids, vec!["cadwell", "mystery", "ks_vallelunga"]);
+        let v = &tracks[2];
         assert_eq!((v.name.as_str(), v.country.as_str(), v.city.as_str()), ("Vallelunga", "Italy", "Rome"));
         assert_eq!(v.layouts.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), vec!["classic_circuit", "club_circuit"]);
         assert_eq!(v.layouts[1].length_m, Some(2300.0));
         let c = &tracks[0];
         assert_eq!((c.name.as_str(), c.layouts.len(), c.layouts[0].id.as_str()), ("Cadwell Park", 1, ""));
         assert!((c.layouts[0].length_m.unwrap() - 3621.0).abs() < 1.0, "miles are converted");
-        assert_eq!(tracks[2].country, "N/A");
+        assert_eq!(tracks[1].country, "No Location");
     }
 
     #[test]
@@ -964,7 +2033,7 @@ mod tests {
         assert_eq!(n.layouts.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), vec!["endurance", "nordschleife"]);
         assert_eq!(n.layouts[0].length_m, Some(25378.0));
         let m = tracks.iter().find(|x| x.id == "mod_track").expect("an unreadable track is still installed");
-        assert_eq!((m.name.as_str(), m.country.as_str(), m.layouts[0].id.as_str()), ("gp", "N/A", "gp"));
+        assert_eq!((m.name.as_str(), m.country.as_str(), m.layouts[0].id.as_str()), ("gp", "No Location", "gp"));
         assert_eq!(tracks.iter().find(|x| x.id == "sepang").unwrap().layouts[0].length_m, None, "a 10 m 'circuit' is a placeholder");
     }
 
@@ -972,9 +2041,15 @@ mod tests {
     fn countries_are_merged_and_cleaned() {
         for (raw, want) in [("America", "USA"), ("usa", "USA"), ("United States", "USA"), ("blank", "N/A"), ("", "N/A"), ("mexico", "Mexico"),
                             ("great britain", "Great Britain"), ("UK", "Great Britain"), ("Italy", "Italy"), ("Gran Turismo", "Gran Turismo"),
-                            ("United Arab Emirates", "United Arab Emirates")] {
+                            ("Deutschland", "Germany"), ("Braza", "Brazil"), ("United Arab Emirates", "United Arab Emirates")] {
             assert_eq!(normalize_country(raw), want, "{raw}");
         }
+        assert_eq!(resolve_track_country("a moon or something", "", "Nova Station", "nova"), "No Location");
+        assert_eq!(resolve_track_country("CarX", "Los Angeles", "LA Blocks", "bugx_la_blocks"), "USA");
+        assert_eq!(resolve_track_country("", "Nevada", "Nevada Highway", "nfspsnevada"), "USA");
+        assert_eq!(resolve_track_country("Arab", "Giza", "Desert", "bst_desert"), "Egypt");
+        assert_eq!(resolve_track_country("world", "moskow", "MCP", "mcp_moskow"), "Russia");
+        assert_eq!(resolve_track_country("Deutschland", "Adenau", "Adenauer", "adenauer"), "Germany");
     }
 
     #[test]
@@ -1061,5 +2136,64 @@ mod tests {
         assert!(!is_traffic_car("gcp_mazda_767B", "Mazda 767B", "Mazda", "race", &["prototype C".into()]));
         assert!(!is_traffic_car("ks_ferrari_488_gt3", "Ferrari 488 GT3", "Ferrari", "race", &["gt3".into(), "street".into()]));
         assert!(!is_traffic_car("honda_prelude_si", "Honda Prelude Si", "Honda", "street", &["fwd".into(), "street".into()]));
+    }
+
+    #[test]
+    fn cm_sort_and_track_categories_match_expected_rules() {
+        let mut names = vec!["-BCRC M/E - DODGE VIPER GT3", "ACF GT3", "ACF- Genesis", "2020 Cadillac", ".Dodge SRT", "[GT2] Suzuki", "2003 Pagani", ",AC_GEORGIA", ",Balneário", ",Azure"];
+        names.sort_by(|a, b| cm_cmp(a, b));
+        assert_eq!(names, vec![",AC_GEORGIA", ",Azure", ",Balneário", ".Dodge SRT", "[GT2] Suzuki", "2003 Pagani", "2020 Cadillac", "ACF- Genesis", "ACF GT3", "-BCRC M/E - DODGE VIPER GT3"]);
+
+        assert_eq!(classify_track_category("Norway", "Ice Arena Rally", "ice_ring", &["rally".into()], &[]), "rally");
+        assert_eq!(classify_track_category("Japan", "Shutoko Revival Project", "shuto_revival_project_beta", &["highway".into()], &[]), "freeroam");
+        assert_eq!(classify_track_category("Monaco", "Monaco GP", "monaco", &["street".into()], &[]), "city");
+        assert_eq!(classify_track_category("No Location", "Kameno 1970-71", "00_kameno", &["circuit".into()], &[]), "original");
+        assert_eq!(classify_track_category("Italy", "Monza", "monza", &["circuit".into()], &[]), "world");
+    }
+
+    #[test]
+    fn cm_pinned_tabs_parser_and_filter_evaluator_work() {
+        let values = "version: 2\n\
+            Settings.ContentSettings.NewContentPeriod\t60.00:00:00\n\
+            .selectCar/pinned\t##NFS\\\\n/Pages/Miscellaneous/AcObjectSelectList.xaml?Type=car&Filter=enabled%2B%26tag%3A%23NFS&Title=%23%23NFS\\n\
+            5 Stares\\\\n/Pages/Miscellaneous/AcObjectSelectList.xaml?Type=car&Filter=rating%E2%89%885&Title=5%20Stares\\n\
+            VRC Team\\\\n/Pages/Miscellaneous/AcObjectSelectList.xaml?Type=car&Filter=enabled%2B%26%28author%3AVRC%29&Title=VRC%20Team\\n\
+            New\\\\n/Pages/Miscellaneous/AcObjectSelectList.xaml?Type=car&Filter=enabled%2B%26%28new%2B%29&Title=New\n";
+        assert_eq!(parse_cm_new_period_days(values), 60);
+        let tabs = parse_cm_pinned_tabs(values, ".selectCar/pinned");
+        assert_eq!(tabs.len(), 4);
+        assert_eq!(tabs[0], ("##NFS".into(), "enabled+&tag:#NFS".into()));
+        assert_eq!(tabs[1], ("5 Stares".into(), "rating≈5".into()));
+        assert_eq!(tabs[2], ("VRC Team".into(), "enabled+&(author:VRC)".into()));
+        assert_eq!(tabs[3], ("New".into(), "enabled+&(new+)".into()));
+
+        let car = CarInfo {
+            id: "vrc_fa_2025".into(),
+            name: "VRC Formula Alpha 2025".into(),
+            brand: "Formula".into(),
+            raw_brand: "VRC".into(),
+            class: "Formula".into(),
+            raw_class: "race".into(),
+            tags: vec!["#NFS".into(), "f1".into()],
+            year: Some(2025),
+            author: "VRC Modding Team".into(),
+            country: "USA".into(),
+            bhp: Some(1000.0),
+            weight_kg: Some(798.0),
+            skin: "01".into(),
+            skins: 1,
+            badge_ok: true,
+            is_traffic: false,
+            variant_of: None,
+            created_ts: 1,
+        };
+        assert!(eval_cm_car_filter("enabled+&tag:#NFS", &car, 5.0, false, true));
+        assert!(!eval_cm_car_filter("enabled+&tag:#Group-C", &car, 5.0, false, true));
+        assert!(eval_cm_car_filter("rating≈5", &car, 5.0, false, false));
+        assert!(!eval_cm_car_filter("rating≈5", &car, 3.0, false, false));
+        assert!(eval_cm_car_filter("enabled+&(author:VRC)", &car, 0.0, false, false));
+        assert!(eval_cm_car_filter("enabled+&brand:VRC", &car, 0.0, false, false));
+        assert!(eval_cm_car_filter("enabled+&(new+)", &car, 0.0, false, true));
+        assert!(!eval_cm_car_filter("enabled+&(new+)", &car, 0.0, false, false));
     }
 }

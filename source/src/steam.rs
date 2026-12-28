@@ -75,6 +75,8 @@ pub fn ready() -> bool {
     true
 }
 #[cfg(not(windows))]
+pub fn start() {}
+#[cfg(not(windows))]
 pub fn ensure_ready() -> anyhow::Result<()> {
     Ok(())
 }

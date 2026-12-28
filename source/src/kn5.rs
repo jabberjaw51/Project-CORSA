@@ -460,7 +460,8 @@ fn mat4_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
 }
 
 fn mat4_trs(offset: [f32; 3], rot_deg: [f32; 3], scale: [f32; 3]) -> [f32; 16] {
-    let (rx, ry, rz) = (
+    // CSP MODEL_REPLACEMENT / custom_rims.ini uses ROTATION = yaw(Y), pitch(X), roll(Z) in degrees.
+    let (ry, rx, rz) = (
         rot_deg[0].to_radians(),
         rot_deg[1].to_radians(),
         rot_deg[2].to_radians(),
@@ -499,7 +500,7 @@ fn mat4_trs(offset: [f32; 3], rot_deg: [f32; 3], scale: [f32; 3]) -> [f32; 16] {
         0.0, 0.0, 1.0, 0.0,
         offset[0], offset[1], offset[2], 1.0,
     ];
-    let r = mat4_mul(&mat4_mul(&mrx, &mry), &mrz);
+    let r = mat4_mul(&mat4_mul(&mrz, &mrx), &mry);
     mat4_mul(&mat4_mul(&ms, &r), &mt)
 }
 
@@ -688,7 +689,58 @@ fn section_matches_file_and_skin(kvs: &[(String, String)], primary_kn5_name: &st
     true
 }
 
-fn parse_ext_config_into(path: &Path, primary_kn5_name: &str, skin: &str, out: &mut CspConfig, depth: usize) {
+fn kv_bool(kvs: &[(String, String)], key: &str) -> bool {
+    kv_get(kvs, key)
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false)
+}
+
+fn parse_one_or_two_f32(s: &str, default_pair: (f32, f32)) -> (f32, f32) {
+    let nums: Vec<f32> = s
+        .split(',')
+        .filter_map(|p| p.trim().parse::<f32>().ok())
+        .collect();
+    match nums.as_slice() {
+        [a, b, ..] => (*a, *b),
+        [a] => (*a, *a),
+        _ => default_pair,
+    }
+}
+
+fn read_tyres_dims(car_dir: &Path) -> ((f32, f32), (f32, f32)) {
+    let mut front = (0.276f32, 0.238f32);
+    let mut rear = (0.276f32, 0.238f32);
+    let Ok(text) = fs::read_to_string(car_dir.join("data/tyres.ini")) else {
+        return (front, rear);
+    };
+    for (sec, kvs) in parse_multi_ini(&text) {
+        if sec == "FRONT" {
+            if let Some(r) = kv_get(&kvs, "RIM_RADIUS").and_then(|v| v.parse::<f32>().ok()).filter(|&v| v > 0.01) {
+                front.0 = r;
+            }
+            if let Some(w) = kv_get(&kvs, "WIDTH").and_then(|v| v.parse::<f32>().ok()).filter(|&v| v > 0.01) {
+                front.1 = w;
+            }
+        } else if sec == "REAR" {
+            if let Some(r) = kv_get(&kvs, "RIM_RADIUS").and_then(|v| v.parse::<f32>().ok()).filter(|&v| v > 0.01) {
+                rear.0 = r;
+            }
+            if let Some(w) = kv_get(&kvs, "WIDTH").and_then(|v| v.parse::<f32>().ok()).filter(|&v| v > 0.01) {
+                rear.1 = w;
+            }
+        }
+    }
+    (front, rear)
+}
+
+fn parse_ext_config_into(
+    path: &Path,
+    car_dir: &Path,
+    primary_kn5_name: &str,
+    skin: &str,
+    out: &mut CspConfig,
+    depth: usize,
+) {
     if depth > 2 {
         return;
     }
@@ -700,7 +752,7 @@ fn parse_ext_config_into(path: &Path, primary_kn5_name: &str, skin: &str, out: &
             if !rel.is_empty() && !rel.to_ascii_lowercase().starts_with("common/") && !rel.contains("..") {
                 let inc_path = base_dir.join(rel);
                 if inc_path.is_file() {
-                    parse_ext_config_into(&inc_path, primary_kn5_name, skin, out, depth + 1);
+                    parse_ext_config_into(&inc_path, car_dir, primary_kn5_name, skin, out, depth + 1);
                 }
             }
             continue;
@@ -711,7 +763,71 @@ fn parse_ext_config_into(path: &Path, primary_kn5_name: &str, skin: &str, out: &
                 if !rel.is_empty() && !rel.to_ascii_lowercase().starts_with("common/") && !rel.contains("..") {
                     let inc_path = base_dir.join(rel);
                     if inc_path.is_file() {
-                        parse_ext_config_into(&inc_path, primary_kn5_name, skin, out, depth + 1);
+                        parse_ext_config_into(&inc_path, car_dir, primary_kn5_name, skin, out, depth + 1);
+                    }
+                }
+            }
+            continue;
+        }
+        if sec == "REPLACERIMS" || sec.starts_with("REPLACERIMS_") {
+            // Standard CSP template from [INCLUDE: common/custom_rims.ini]
+            if !section_matches_file_and_skin(&kvs, primary_kn5_name, skin) {
+                continue;
+            }
+            for h in kv_all(&kvs, "ORIGINALRIMS") {
+                out.hide_base.extend(split_csv(h));
+            }
+            if let Some(model_raw) = kv_get(&kvs, "MODEL") {
+                let parts = split_csv(model_raw);
+                if let Some(ins_file) = parts.first().filter(|s| !s.is_empty()) {
+                    let model_r = parts
+                        .get(1)
+                        .and_then(|s| s.parse::<f32>().ok())
+                        .filter(|&v| v > 0.001)
+                        .unwrap_or(0.276);
+                    let model_w = parts
+                        .get(2)
+                        .and_then(|s| s.parse::<f32>().ok())
+                        .filter(|&v| v > 0.001)
+                        .unwrap_or(0.238);
+                    let ((tyre_fr, tyre_fw), (tyre_rr, tyre_rw)) = read_tyres_dims(car_dir);
+                    let (r_front, r_rear) = kv_get(&kvs, "RADIUS")
+                        .map(|s| parse_one_or_two_f32(s, (tyre_fr, tyre_rr)))
+                        .unwrap_or((tyre_fr, tyre_rr));
+                    let (w_front, w_rear) = kv_get(&kvs, "WIDTH")
+                        .map(|s| parse_one_or_two_f32(s, (tyre_fw, tyre_rw)))
+                        .unwrap_or((tyre_fw, tyre_rw));
+                    let (off_front, off_rear) = kv_get(&kvs, "OFFSET")
+                        .map(|s| parse_one_or_two_f32(s, (0.0, 0.0)))
+                        .unwrap_or((0.0, 0.0));
+                    let front_only = kv_bool(&kvs, "FRONTONLY");
+                    let rear_only = kv_bool(&kvs, "REARONLY");
+
+                    for (is_front, radius, width, off) in [
+                        (true, r_front, w_front, off_front),
+                        (false, r_rear, w_rear, off_rear),
+                    ] {
+                        if (front_only && !is_front) || (rear_only && is_front) {
+                            continue;
+                        }
+                        let sx = (width / model_w).clamp(0.1, 10.0);
+                        let syz = (radius / model_r).clamp(0.1, 10.0);
+                        for is_right in [false, true] {
+                            let target = match (is_right, is_front) {
+                                (false, true) => "WHEEL_LF",
+                                (true, true) => "WHEEL_RF",
+                                (false, false) => "WHEEL_LR",
+                                (true, false) => "WHEEL_RR",
+                            };
+                            out.inserts.push(InsertRule {
+                                file: ins_file.clone(),
+                                insert_in: Some(target.to_string()),
+                                offset: [if is_right { -off } else { off }, 0.0, 0.0],
+                                rotation: [if is_right { 180.0 } else { 0.0 }, 0.0, 0.0],
+                                scale: [sx, syz, syz],
+                                base_dir: base_dir.clone(),
+                            });
+                        }
                     }
                 }
             }
@@ -795,15 +911,23 @@ fn parse_ext_config_into(path: &Path, primary_kn5_name: &str, skin: &str, out: &
                 _ => None,
             });
 
-            // Collect RESOURCE_n / RESOURCE_FILE_n (supports numeric suffixes and `...`)
+            // Collect RESOURCE_n / RESOURCE_FILE_n / RESOURCE_TEXTURE_n and inline `RESOURCE_n = slot, file`
             let mut resources = Vec::new();
             let mut res_slots: HashMap<String, String> = HashMap::new();
             let mut res_files: HashMap<String, String> = HashMap::new();
             for (k, v) in &kvs {
-                if let Some(sfx) = k.strip_prefix("RESOURCE_FILE_") {
+                if let Some(sfx) = k.strip_prefix("RESOURCE_FILE_").or_else(|| k.strip_prefix("RESOURCE_TEXTURE_")) {
                     res_files.insert(sfx.to_string(), v.trim().trim_matches('"').to_string());
                 } else if let Some(sfx) = k.strip_prefix("RESOURCE_") {
-                    res_slots.insert(sfx.to_string(), v.trim().to_ascii_lowercase());
+                    if let Some((slot_raw, file_raw)) = v.split_once(',') {
+                        let slot = slot_raw.trim().to_ascii_lowercase();
+                        let file = file_raw.trim().trim_matches('"').to_string();
+                        if !file.is_empty() && matches!(slot.as_str(), "txdiffuse" | "txdetail" | "txmaps" | "txnormal") {
+                            resources.push((slot, base_dir.clone(), file));
+                        }
+                    } else {
+                        res_slots.insert(sfx.to_string(), v.trim().to_ascii_lowercase());
+                    }
                 }
             }
             for (sfx, slot) in res_slots {
@@ -1083,13 +1207,39 @@ fn is_glass_shader(shader: &str) -> bool {
 fn classify_material(m: &Kn5Material) -> &'static str {
     let sh = m.shader.to_ascii_lowercase();
     let nm = m.name.to_ascii_lowercase();
-    if is_glass_shader(&m.shader) || (m.blend_mode == 1 && (nm.contains("glass") || nm.contains("window") || nm.contains("windscreen") || nm.contains("lens") || nm.contains("visor"))) {
+    if is_glass_shader(&m.shader)
+        || (m.blend_mode == 1
+            && (nm.contains("glass") || nm.contains("window") || nm.contains("windscreen") || nm.contains("lens") || nm.contains("visor")))
+    {
         "glass"
     } else if sh.contains("tyre") || nm.contains("tyre") || nm.contains("tire") || nm.contains("rubber") {
         "rubber"
+    } else if m.alpha_tested
+        || nm.contains("grill")
+        || nm.contains("mesh")
+        || nm.contains("vent")
+        || nm.contains("carbon")
+        || nm.contains("underbody")
+        || nm.contains("plastic")
+        || nm.contains("leather")
+        || nm.contains("alcantara")
+        || nm.contains("carpet")
+        || nm.contains("fabric")
+        || nm.contains("seat")
+        || nm.contains("dash")
+    {
+        "matte"
     } else if nm.contains("chrome") || nm.contains("mirror") || (m.fresnel_max >= 0.85 && m.specular >= 0.6) {
         "chrome"
-    } else if sh.contains("carpaint") || sh.contains("multimap") || nm.contains("body") || nm.contains("paint") || nm.contains("chassi") || nm.contains("livery") || nm.contains("skin") || m.fresnel_max >= 0.35 {
+    } else if sh.contains("carpaint")
+        || nm.contains("body")
+        || nm.contains("paint")
+        || nm.contains("chassi")
+        || nm.contains("livery")
+        || nm.contains("skin")
+        || (sh.contains("multimap") && (m.fresnel_max >= 0.14 || m.fresnel_c >= 0.14))
+        || m.fresnel_max >= 0.35
+    {
         "paint"
     } else if m.emissive[0] > 0.5 || m.emissive[1] > 0.5 || m.emissive[2] > 0.5 {
         "light"
@@ -1419,9 +1569,9 @@ pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<Bu
     // Parse CSP ext_config.ini (car extension first, then skin-specific override) + blurred_objects.ini
     let mut csp = CspConfig::default();
     csp.hide_base.extend(parse_blurred_objects(&car_dir));
-    parse_ext_config_into(&car_dir.join("extension/ext_config.ini"), &primary_name, skin, &mut csp, 0);
+    parse_ext_config_into(&car_dir.join("extension/ext_config.ini"), &car_dir, &primary_name, skin, &mut csp, 0);
     if !skin.is_empty() {
-        parse_ext_config_into(&car_dir.join("skins").join(skin).join("ext_config.ini"), &primary_name, skin, &mut csp, 0);
+        parse_ext_config_into(&car_dir.join("skins").join(skin).join("ext_config.ini"), &car_dir, &primary_name, skin, &mut csp, 0);
     }
 
     // Collect world transforms of every node in the primary KN5 so INSERT_IN targets work cleanly.
@@ -1588,6 +1738,589 @@ pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<Bu
         mesh_count: header.meshes.len(),
         tri_count,
     })
+}
+
+/// Checks whether a car's geometry and shader overrides are independent of the chosen skin
+/// (i.e. switching skins only swaps texture files inside `skins/<skin>/`).
+pub fn car_skin_is_independent(ac_root: &Path, car_id: &str, skin: &str) -> bool {
+    let car_dir = ac_root.join("content/cars").join(car_id);
+    if !skin.is_empty() && car_dir.join("skins").join(skin).join("ext_config.ini").is_file() {
+        return false;
+    }
+    let ext_cfg = car_dir.join("extension/ext_config.ini");
+    if let Ok(text) = fs::read_to_string(&ext_cfg) {
+        let up = text.to_ascii_uppercase();
+        if up.contains("SKINS") || up.contains("RESOURCE_FILE_") {
+            return false;
+        }
+    }
+    true
+}
+
+fn hash_file_meta(h: &mut u64, p: &Path) {
+    let mix = |h: &mut u64, v: u64| {
+        *h ^= v;
+        *h = h.wrapping_mul(0x100000001b3);
+    };
+    match fs::metadata(p) {
+        Ok(m) => {
+            mix(h, m.len());
+            let mt = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            mix(h, mt);
+        }
+        Err(_) => mix(h, 0),
+    }
+}
+
+/// Fast metadata fingerprint for disk-cache invalidation (KN5 + ext_config + blurred_objects).
+pub fn car_source_fingerprint(ac_root: &Path, car_id: &str, skin: &str, skin_independent: bool) -> u64 {
+    let car_dir = ac_root.join("content/cars").join(car_id);
+    let mut h: u64 = 0xcbf29ce484222325;
+    if let Ok(kn5_path) = find_primary_kn5(&car_dir) {
+        for &b in kn5_path.to_string_lossy().as_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        hash_file_meta(&mut h, &kn5_path);
+    }
+    hash_file_meta(&mut h, &car_dir.join("extension/ext_config.ini"));
+    hash_file_meta(&mut h, &car_dir.join("extension/materials.ini"));
+    hash_file_meta(&mut h, &car_dir.join("data/blurred_objects.ini"));
+    hash_file_meta(&mut h, &car_dir.join("data/tyres.ini"));
+    if !skin_independent && !skin.is_empty() {
+        hash_file_meta(&mut h, &car_dir.join("skins").join(skin).join("ext_config.ini"));
+    }
+    h
+}
+
+/// Lists texture keys inside `base_textures` that `skin` would override (without reading file bodies).
+fn skin_override_files(car_dir: &Path, skin: &str) -> Vec<(String, PathBuf)> {
+    let skin_dir = car_dir.join("skins").join(skin);
+    let Ok(rd) = fs::read_dir(&skin_dir) else { return Vec::new() };
+    let mut files = Vec::new();
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let Some(fname) = p.file_name().and_then(|s| s.to_str()) else { continue };
+        let lower = fname.to_ascii_lowercase();
+        if !(lower.ends_with(".dds") || lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg")) {
+            continue;
+        }
+        if lower == "preview.jpg" || lower == "preview.png" || lower == "livery.png" || lower == "livery.jpg" {
+            continue;
+        }
+        files.push((lower, p));
+    }
+    files.sort_by_key(|(l, _)| if l.ends_with(".dds") { 1 } else { 0 });
+    files
+}
+
+fn stem_index(base_textures: &BTreeMap<String, Vec<u8>>) -> HashMap<String, Vec<String>> {
+    let mut stem_to_keys: HashMap<String, Vec<String>> = HashMap::new();
+    for k in base_textures.keys() {
+        let stem = Path::new(k).file_stem().and_then(|s| s.to_str()).unwrap_or(k).to_ascii_lowercase();
+        stem_to_keys.entry(stem).or_default().push(k.clone());
+    }
+    stem_to_keys
+}
+
+/// Reads skin texture overrides for keys present in `base_textures` (exact match + DDS-winning stem fallback).
+pub fn skin_overrides_map(
+    ac_root: &Path,
+    car_id: &str,
+    skin: &str,
+    base_textures: &BTreeMap<String, Vec<u8>>,
+) -> BTreeMap<String, Vec<u8>> {
+    if skin.is_empty() || base_textures.is_empty() {
+        return BTreeMap::new();
+    }
+    let car_dir = ac_root.join("content/cars").join(car_id);
+    let files = skin_override_files(&car_dir, skin);
+    if files.is_empty() {
+        return BTreeMap::new();
+    }
+    let stem_to_keys = stem_index(base_textures);
+    let exact_names: BTreeSet<String> = files.iter().map(|(l, _)| l.clone()).collect();
+    let mut out = BTreeMap::new();
+    for (lower, p) in files {
+        let mut targets = Vec::new();
+        if base_textures.contains_key(&lower) {
+            targets.push(lower.clone());
+        }
+        let stem = Path::new(&lower).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+        if let Some(keys) = stem_to_keys.get(&stem) {
+            for k in keys {
+                if k != &lower && !exact_names.contains(k) {
+                    targets.push(k.clone());
+                }
+            }
+        }
+        if targets.is_empty() {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&p) else { continue };
+        for t in targets {
+            out.insert(t, bytes.clone());
+        }
+    }
+    out
+}
+
+/// Computes the exact texture delta needed when switching from `prev_skin` to `new_skin`
+/// on the same skin-independent car (new skin textures + base reverts for keys no longer overridden).
+pub fn skin_delta_textures(
+    ac_root: &Path,
+    car_id: &str,
+    prev_skin: &str,
+    new_skin: &str,
+    base_textures: &BTreeMap<String, Vec<u8>>,
+) -> BTreeMap<String, Vec<u8>> {
+    let mut delta = skin_overrides_map(ac_root, car_id, new_skin, base_textures);
+    if !prev_skin.is_empty() && prev_skin != new_skin {
+        let car_dir = ac_root.join("content/cars").join(car_id);
+        let prev_files = skin_override_files(&car_dir, prev_skin);
+        if !prev_files.is_empty() {
+            let stem_to_keys = stem_index(base_textures);
+            let exact_names: BTreeSet<String> = prev_files.iter().map(|(l, _)| l.clone()).collect();
+            for (lower, _) in prev_files {
+                if base_textures.contains_key(&lower) && !delta.contains_key(&lower) {
+                    if let Some(b) = base_textures.get(&lower) {
+                        delta.insert(lower.clone(), b.clone());
+                    }
+                }
+                let stem = Path::new(&lower).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+                if let Some(keys) = stem_to_keys.get(&stem) {
+                    for k in keys {
+                        if k != &lower && !exact_names.contains(k) && !delta.contains_key(k) {
+                            if let Some(b) = base_textures.get(k) {
+                                delta.insert(k.clone(), b.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    delta
+}
+
+/// Packs a texture map into a single binary buffer:
+/// `[u32 count]` followed by `[u16 name_len][name_utf8][u32 data_len][raw_bytes]` per entry.
+pub fn pack_tex_bundle(textures: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+    let est: usize = 4 + textures.iter().map(|(k, v)| 6 + k.len() + v.len()).sum::<usize>();
+    let mut out = Vec::with_capacity(est);
+    out.extend_from_slice(&(textures.len() as u32).to_le_bytes());
+    for (name, bytes) in textures {
+        let nb = name.as_bytes();
+        let nlen = nb.len().min(u16::MAX as usize);
+        out.extend_from_slice(&(nlen as u16).to_le_bytes());
+        out.extend_from_slice(&nb[..nlen]);
+        out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(bytes);
+    }
+    out
+}
+
+/// Packs geometry payload + all referenced textures into one atomic `PC3B` HTTP response:
+/// `[4B "PC3B"][1B flags][u32 payload_len][payload][packed_tex_bundle]`
+pub fn pack_model_and_textures(
+    payload: &[u8],
+    textures: &BTreeMap<String, Vec<u8>>,
+    skin_fast: bool,
+) -> Vec<u8> {
+    let tex_est: usize = 4 + textures.iter().map(|(k, v)| 6 + k.len() + v.len()).sum::<usize>();
+    let mut out = Vec::with_capacity(9 + payload.len() + tex_est);
+    out.extend_from_slice(b"PC3B");
+    out.push(if skin_fast { 1 } else { 0 });
+    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    out.extend_from_slice(payload);
+    out.extend_from_slice(&(textures.len() as u32).to_le_bytes());
+    for (name, bytes) in textures {
+        let nb = name.as_bytes();
+        let nlen = nb.len().min(u16::MAX as usize);
+        out.extend_from_slice(&(nlen as u16).to_le_bytes());
+        out.extend_from_slice(&nb[..nlen]);
+        out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(bytes);
+    }
+    out
+}
+
+// ------------------------------------------------------------------ On-disk mini 3D cache
+
+const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
+const DISK_CACHE_VER: u32 = 3;
+const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
+const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
+
+pub fn cache3d_dir() -> PathBuf {
+    crate::play::exe_dir().join("cache3d")
+}
+
+fn disk_cache_filename(cache_key: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in cache_key.as_bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    let clean: String = cache_key
+        .chars()
+        .take(40)
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    format!("{clean}_{h:016x}.pcc3d")
+}
+
+pub fn load_disk_cache(cache_key: &str, expected_fp: u64) -> Option<(Vec<u8>, BTreeMap<String, Vec<u8>>)> {
+    let path = cache3d_dir().join(disk_cache_filename(cache_key));
+    let raw = fs::read(&path).ok()?;
+    if raw.len() < 24 || &raw[0..4] != DISK_CACHE_MAGIC {
+        return None;
+    }
+    let ver = u32::from_le_bytes(raw[4..8].try_into().ok()?);
+    if ver != DISK_CACHE_VER {
+        return None;
+    }
+    let fp = u64::from_le_bytes(raw[8..16].try_into().ok()?);
+    if fp != expected_fp {
+        let _ = fs::remove_file(&path);
+        return None;
+    }
+    let plen = u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize;
+    let mut pos = 20usize;
+    if pos + plen + 4 > raw.len() {
+        return None;
+    }
+    let payload = raw[pos..pos + plen].to_vec();
+    pos += plen;
+    let tcnt = u32::from_le_bytes(raw[pos..pos + 4].try_into().ok()?) as usize;
+    pos += 4;
+    let mut textures = BTreeMap::new();
+    for _ in 0..tcnt {
+        if pos + 2 > raw.len() {
+            return None;
+        }
+        let nlen = u16::from_le_bytes(raw[pos..pos + 2].try_into().ok()?) as usize;
+        pos += 2;
+        if pos + nlen + 4 > raw.len() {
+            return None;
+        }
+        let name = String::from_utf8_lossy(&raw[pos..pos + nlen]).into_owned();
+        pos += nlen;
+        let dlen = u32::from_le_bytes(raw[pos..pos + 4].try_into().ok()?) as usize;
+        pos += 4;
+        if pos + dlen > raw.len() {
+            return None;
+        }
+        textures.insert(name, raw[pos..pos + dlen].to_vec());
+        pos += dlen;
+    }
+    Some((payload, textures))
+}
+
+pub fn save_disk_cache(cache_key: &str, fp: u64, payload: &[u8], textures: &BTreeMap<String, Vec<u8>>) {
+    let dir = cache3d_dir();
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let final_path = dir.join(disk_cache_filename(cache_key));
+    let tmp_path = dir.join(format!("{}.tmp", disk_cache_filename(cache_key)));
+    let tex_est: usize = 4 + textures.iter().map(|(k, v)| 6 + k.len() + v.len()).sum::<usize>();
+    let mut buf = Vec::with_capacity(20 + payload.len() + tex_est);
+    buf.extend_from_slice(DISK_CACHE_MAGIC);
+    buf.extend_from_slice(&DISK_CACHE_VER.to_le_bytes());
+    buf.extend_from_slice(&fp.to_le_bytes());
+    buf.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    buf.extend_from_slice(payload);
+    buf.extend_from_slice(&(textures.len() as u32).to_le_bytes());
+    for (name, bytes) in textures {
+        let nb = name.as_bytes();
+        let nlen = nb.len().min(u16::MAX as usize);
+        buf.extend_from_slice(&(nlen as u16).to_le_bytes());
+        buf.extend_from_slice(&nb[..nlen]);
+        buf.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        buf.extend_from_slice(bytes);
+    }
+    if fs::write(&tmp_path, &buf).is_ok() {
+        let _ = fs::rename(&tmp_path, &final_path);
+        enforce_disk_cache_quota(&dir);
+    } else {
+        let _ = fs::remove_file(&tmp_path);
+    }
+}
+
+fn enforce_disk_cache_quota(dir: &Path) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let mut entries: Vec<(PathBuf, u64, u64)> = Vec::new();
+    let mut total = 0u64;
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.extension().and_then(|s| s.to_str()) != Some("pcc3d") {
+            continue;
+        }
+        if let Ok(m) = e.metadata() {
+            let sz = m.len();
+            let mt = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            total = total.saturating_add(sz);
+            entries.push((p, sz, mt));
+        }
+    }
+    if total <= MAX_DISK_CACHE_BYTES {
+        return;
+    }
+    entries.sort_by_key(|(_, _, mt)| *mt);
+    for (p, sz, _) in entries {
+        if total <= TARGET_DISK_CACHE_BYTES {
+            break;
+        }
+        if fs::remove_file(&p).is_ok() {
+            total = total.saturating_sub(sz);
+        }
+    }
+}
+
+pub fn cache3d_stats() -> (usize, u64) {
+    let dir = cache3d_dir();
+    let Ok(rd) = fs::read_dir(&dir) else { return (0, 0) };
+    let mut count = 0usize;
+    let mut bytes = 0u64;
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.extension().and_then(|s| s.to_str()) == Some("pcc3d") {
+            if let Ok(m) = e.metadata() {
+                count += 1;
+                bytes = bytes.saturating_add(m.len());
+            }
+        }
+    }
+    (count, bytes)
+}
+
+pub fn clear_disk_cache() -> std::io::Result<()> {
+    let dir = cache3d_dir();
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if matches!(p.extension().and_then(|s| s.to_str()), Some("pcc3d") | Some("pchdr") | Some("tmp")) {
+                let _ = fs::remove_file(p);
+            }
+        }
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ Real AC Showroom HDRI Extractor
+
+fn f32_to_f16(v: f32) -> u16 {
+    if !v.is_finite() || v <= 0.0 {
+        return 0;
+    }
+    let clamped = v.min(65000.0);
+    let bits = clamped.to_bits();
+    let exp = ((bits >> 23) & 0xff) as i32 - 127;
+    let mant = bits & 0x007f_ffff;
+    if exp < -24 {
+        0
+    } else if exp < -14 {
+        let shift = (-14 - exp) as u32;
+        ((0x0080_0000 | mant) >> (shift + 13)) as u16
+    } else if exp > 15 {
+        0x7bff
+    } else {
+        (((exp + 15) as u16) << 10) | ((mant >> 13) as u16)
+    }
+}
+
+/// Streams a real 32-bit float equirectangular HDRI (`D3DFMT_A32B32G32R32F`) directly out of
+/// Assetto Corsa's built-in showroom `.kn5` (`industrial`, `hangar`, `beach`), downsamples to
+/// `1024x512` `RGBA16F` with auto-calibrated photographic exposure and sun-hotspot extraction,
+/// and caches the compact 4 MB result in `cache3d/env_<name>_v1.pchdr`.
+pub fn load_showroom_hdri(ac_root: &Path, env_name: &str) -> Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let (clean_name, rel_path) = match env_name {
+        "parking" => ("parking", "content/showroom/industrial/industrial.kn5"),
+        "hangar" => ("hangar", "content/showroom/Hangar/hangar.kn5"),
+        "beach" => ("beach", "content/showroom/beach/beach.kn5"),
+        _ => bail!("unknown showroom env: {env_name}"),
+    };
+
+    let cache_path = cache3d_dir().join(format!("env_{clean_name}_v1.pchdr"));
+    if let Ok(cached) = fs::read(&cache_path) {
+        if cached.len() > 32 && &cached[0..4] == b"PCE1" {
+            return Ok(cached);
+        }
+    }
+
+    let kn5_path = ac_root.join(rel_path);
+    let mut f = fs::File::open(&kn5_path).map_err(|e| anyhow!("showroom KN5 missing ({}): {e}", kn5_path.display()))?;
+    let mut magic = [0u8; 6];
+    f.read_exact(&mut magic)?;
+    if &magic != b"sc6969" {
+        bail!("invalid showroom KN5 header");
+    }
+    let mut i4 = [0u8; 4];
+    f.read_exact(&mut i4)?;
+    let ver = i32::from_le_bytes(i4);
+    if ver >= 6 {
+        f.seek(SeekFrom::Current(4))?;
+    }
+    f.read_exact(&mut i4)?;
+    let tex_count = i32::from_le_bytes(i4).max(0) as usize;
+
+    let mut found: Option<(u64, usize, usize)> = None;
+    for _ in 0..tex_count {
+        f.seek(SeekFrom::Current(4))?; // active
+        f.read_exact(&mut i4)?;
+        let nlen = i32::from_le_bytes(i4).max(0) as i64;
+        f.seek(SeekFrom::Current(nlen))?;
+        f.read_exact(&mut i4)?;
+        let dlen = u32::from_le_bytes(i4) as u64;
+        let tex_start = f.stream_position()?;
+        if dlen >= 128 {
+            let mut hdr = [0u8; 128];
+            f.read_exact(&mut hdr)?;
+            if &hdr[0..4] == b"DDS " {
+                let h = u32::from_le_bytes(hdr[12..16].try_into().unwrap()) as usize;
+                let w = u32::from_le_bytes(hdr[16..20].try_into().unwrap()) as usize;
+                let fourcc = u32::from_le_bytes(hdr[84..88].try_into().unwrap());
+                // D3DFMT_A32B32G32R32F == 116 (0x74)
+                if fourcc == 116 && w >= 512 && h >= 256 && dlen >= 128 + (w as u64) * (h as u64) * 16 {
+                    found = Some((tex_start + 128, w, h));
+                    break;
+                }
+            }
+        }
+        f.seek(SeekFrom::Start(tex_start + dlen))?;
+    }
+
+    let Some((data_off, src_w, src_h)) = found else {
+        bail!("no float32 HDRI panorama found in {}", kn5_path.display());
+    };
+
+    const DST_W: usize = 1024;
+    const DST_H: usize = 512;
+    let mut rgb_f32 = vec![0.0f32; DST_W * DST_H * 3];
+    let mut row_a = vec![0u8; src_w * 16];
+    let mut row_b = vec![0u8; src_w * 16];
+
+    let mut sum_lum = 0.0f64;
+    let mut lum_cnt = 0u64;
+
+    for dy in 0..DST_H {
+        let sy0 = ((dy * src_h) / DST_H).min(src_h - 1);
+        let sy1 = (sy0 + (src_h / (DST_H * 2)).max(1)).min(src_h - 1);
+        f.seek(SeekFrom::Start(data_off + (sy0 as u64) * (src_w as u64) * 16))?;
+        f.read_exact(&mut row_a)?;
+        f.seek(SeekFrom::Start(data_off + (sy1 as u64) * (src_w as u64) * 16))?;
+        f.read_exact(&mut row_b)?;
+
+        let step_x = (src_w / DST_W).max(1);
+        for dx in 0..DST_W {
+            let sx0 = ((dx * src_w) / DST_W).min(src_w - 1);
+            let sx1 = (sx0 + (step_x / 2).max(1)).min(src_w - 1);
+            let mut acc = [0.0f32; 3];
+            for (rbuf, sx) in [(&row_a, sx0), (&row_a, sx1), (&row_b, sx0), (&row_b, sx1)] {
+                let off = sx * 16;
+                let r = f32::from_le_bytes(rbuf[off..off + 4].try_into().unwrap());
+                let g = f32::from_le_bytes(rbuf[off + 4..off + 8].try_into().unwrap());
+                let b = f32::from_le_bytes(rbuf[off + 8..off + 12].try_into().unwrap());
+                if r.is_finite() && g.is_finite() && b.is_finite() {
+                    acc[0] += r.clamp(0.0, 200.0);
+                    acc[1] += g.clamp(0.0, 200.0);
+                    acc[2] += b.clamp(0.0, 200.0);
+                }
+            }
+            let r = acc[0] * 0.25;
+            let g = acc[1] * 0.25;
+            let b = acc[2] * 0.25;
+            let idx = (dy * DST_W + dx) * 3;
+            rgb_f32[idx] = r;
+            rgb_f32[idx + 1] = g;
+            rgb_f32[idx + 2] = b;
+            let lum = 0.299 * r as f64 + 0.587 * g as f64 + 0.114 * b as f64;
+            sum_lum += lum;
+            lum_cnt += 1;
+        }
+    }
+
+    // Auto-calibrate exposure to crisp daylight photographic range
+    let mean_lum = (sum_lum / lum_cnt.max(1) as f64).max(0.02);
+    let target_lum = match clean_name {
+        "parking" => 0.44,
+        "hangar" => 0.36,
+        _ => 0.40,
+    };
+    let gain = (target_lum / mean_lum).clamp(1.0, 5.2) as f32;
+
+    // Locate brightest sun hotspot in the upper hemisphere (10%..46% from zenith)
+    let mut best_lum = -1.0f32;
+    let mut best_dx = DST_W / 2;
+    let mut best_dy = DST_H / 4;
+    let mut best_col = [1.8f32, 1.72, 1.58];
+    for dy in (DST_H / 12)..(DST_H * 46 / 100) {
+        for dx in 0..DST_W {
+            let idx = (dy * DST_W + dx) * 3;
+            let r = rgb_f32[idx] * gain;
+            let g = rgb_f32[idx + 1] * gain;
+            let b = rgb_f32[idx + 2] * gain;
+            let lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            if lum > best_lum {
+                best_lum = lum;
+                best_dx = dx;
+                best_dy = dy;
+                let maxc = r.max(g).max(b).max(0.01);
+                best_col = [r / maxc, g / maxc, b / maxc];
+            }
+        }
+    }
+
+    let u = (best_dx as f32 + 0.5) / (DST_W as f32);
+    let v = (best_dy as f32 + 0.5) / (DST_H as f32);
+    let phi = (u - 0.5) * std::f32::consts::TAU;
+    let theta = v * std::f32::consts::PI;
+    let sun_dir = [theta.sin() * phi.cos(), theta.cos().max(0.28), theta.sin() * phi.sin()];
+    let slen = (sun_dir[0] * sun_dir[0] + sun_dir[1] * sun_dir[1] + sun_dir[2] * sun_dir[2]).sqrt().max(0.001);
+    let sun_dir = [sun_dir[0] / slen, sun_dir[1] / slen, sun_dir[2] / slen];
+
+    // Pack PCE1 header (32 bytes) + RGBA16F pixel buffer
+    let mut out = Vec::with_capacity(32 + DST_W * DST_H * 8);
+    out.extend_from_slice(b"PCE1");
+    out.extend_from_slice(&(DST_W as u16).to_le_bytes());
+    out.extend_from_slice(&(DST_H as u16).to_le_bytes());
+    for fval in sun_dir {
+        out.extend_from_slice(&fval.to_le_bytes());
+    }
+    for fval in best_col {
+        out.extend_from_slice(&fval.to_le_bytes());
+    }
+    let one_f16 = f32_to_f16(1.0).to_le_bytes();
+    for p in rgb_f32.chunks_exact(3) {
+        out.extend_from_slice(&f32_to_f16(p[0] * gain).to_le_bytes());
+        out.extend_from_slice(&f32_to_f16(p[1] * gain).to_le_bytes());
+        out.extend_from_slice(&f32_to_f16(p[2] * gain).to_le_bytes());
+        out.extend_from_slice(&one_f16);
+    }
+
+    // Persist compact 4 MB HDRI cache on disk so future launches load in < 3 ms
+    let _ = fs::create_dir_all(cache3d_dir());
+    let tmp = cache3d_dir().join(format!("env_{clean_name}_v1.tmp"));
+    if fs::write(&tmp, &out).is_ok() {
+        let _ = fs::rename(&tmp, &cache_path);
+    }
+    Ok(out)
 }
 
 // ------------------------------------------------------------------ tests
@@ -1831,5 +2564,105 @@ mod tests {
                 assert_eq!(m["transparent"], false, "{car_id}: {mat_needle} must be opaque, not transparent");
             }
         }
+    }
+
+    #[test]
+    fn bundle_packing_and_skin_delta_work() {
+        let tmp = std::env::temp_dir().join(format!("corsa_kn5_delta_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let car_dir = tmp.join("content/cars/delta_car");
+        fs::create_dir_all(car_dir.join("skins/s1")).unwrap();
+        fs::create_dir_all(car_dir.join("skins/s2")).unwrap();
+        fs::write(car_dir.join("delta_car.kn5"), make_synthetic_kn5("BODY", "MAT_BODY", "body.dds")).unwrap();
+        fs::write(car_dir.join("skins/s1/body.dds"), b"S1_BODY").unwrap();
+        fs::write(car_dir.join("skins/s1/rim.dds"), b"S1_RIM").unwrap();
+        fs::write(car_dir.join("skins/s2/body.dds"), b"S2_BODY").unwrap();
+
+        assert!(car_skin_is_independent(&tmp, "delta_car", "s1"));
+        let mut base = BTreeMap::new();
+        base.insert("body.dds".into(), b"BASE_BODY".to_vec());
+        base.insert("rim.dds".into(), b"BASE_RIM".to_vec());
+
+        // Switching s1 -> s2 should send S2_BODY and revert rim.dds back to BASE_RIM
+        let delta = skin_delta_textures(&tmp, "delta_car", "s1", "s2", &base);
+        assert_eq!(delta.get("body.dds").map(|v| v.as_slice()), Some(&b"S2_BODY"[..]));
+        assert_eq!(delta.get("rim.dds").map(|v| v.as_slice()), Some(&b"BASE_RIM"[..]));
+
+        let packed = pack_model_and_textures(b"GEOM", &delta, true);
+        assert_eq!(&packed[0..4], b"PC3B");
+        assert_eq!(packed[4], 1);
+        assert_eq!(u32::from_le_bytes(packed[5..9].try_into().unwrap()), 4);
+        assert_eq!(&packed[9..13], b"GEOM");
+        assert_eq!(u32::from_le_bytes(packed[13..17].try_into().unwrap()), 2);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn real_suzuki_escudo_replaces_rims_and_loads_donor_textures() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/GT2_Ps1_Suzuki_escudo_pp_98_Tribute/extension/wheel_pub_lf.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "GT2_Ps1_Suzuki_escudo_pp_98_Tribute", "Suzuki").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let mats = hdr["materials"].as_array().unwrap();
+        let meshes = hdr["meshes"].as_array().unwrap();
+        let names: Vec<&str> = meshes.iter().filter_map(|m| m["name"].as_str()).collect();
+
+        // Stock rims (rim_barrel_*, rim_paint*, rim_metals*) and tyres (tire_gravel_*) must be hidden by [ReplaceRims]
+        assert!(!names.iter().any(|n| n.starts_with("rim_barrel")), "stock rim_barrel_* should be hidden");
+        assert!(!names.iter().any(|n| n.starts_with("rim_paint")), "stock rim_paint* should be hidden");
+        assert!(!names.iter().any(|n| csp_match("tire_gravel_?", n)), "stock tire_gravel_? should be hidden");
+
+        // Donor wheel meshes (material RIM + Tyre) must appear 4 times (LF, RF, LR, RR)
+        let donor_rim_meshes: Vec<_> = meshes
+            .iter()
+            .filter(|m| {
+                let mid = m["mat"].as_u64().unwrap() as usize;
+                mats.get(mid).and_then(|mt| mt["name"].as_str()) == Some("RIM")
+            })
+            .collect();
+        let donor_tyre_meshes: Vec<_> = meshes
+            .iter()
+            .filter(|m| {
+                let mid = m["mat"].as_u64().unwrap() as usize;
+                mats.get(mid).and_then(|mt| mt["name"].as_str()) == Some("Tyre")
+            })
+            .collect();
+        assert_eq!(donor_rim_meshes.len(), 4, "expected 4 donor RIM meshes, got {}", donor_rim_meshes.len());
+        assert_eq!(donor_tyre_meshes.len(), 4, "expected 4 donor Tyre meshes, got {}", donor_tyre_meshes.len());
+
+        // Check that donor textures from inline `RESOURCE_0 = txDiffuse, donor_tex/...` loaded
+        assert!(built.textures.contains_key("donor_tex/rim_ao.dds"), "missing donor_tex/rim_ao.dds");
+        assert!(built.textures.contains_key("donor_tex/rim_detail.dds"), "missing donor_tex/rim_detail.dds");
+        assert!(built.textures.contains_key("donor_tex/gomma_base.dds"), "missing donor_tex/gomma_base.dds");
+
+        // Verify left/right wheel centers span symmetrically across X and Z
+        let bin = &built.payload[4 + hlen..];
+        let mut xs = Vec::new();
+        let mut zs = Vec::new();
+        for m in &donor_tyre_meshes {
+            let v_off = m["v_off"].as_u64().unwrap() as usize;
+            let v_cnt = m["v_count"].as_u64().unwrap() as usize;
+            let (mut sx, mut sz) = (0.0f64, 0.0f64);
+            for i in 0..v_cnt {
+                let o = v_off + i * 32;
+                sx += f32::from_le_bytes(bin[o..o + 4].try_into().unwrap()) as f64;
+                sz += f32::from_le_bytes(bin[o + 8..o + 12].try_into().unwrap()) as f64;
+            }
+            xs.push(sx / v_cnt as f64);
+            zs.push(sz / v_cnt as f64);
+        }
+        let left_cnt = xs.iter().filter(|&&x| x > 0.3).count();
+        let right_cnt = xs.iter().filter(|&&x| x < -0.3).count();
+        assert_eq!(left_cnt, 2, "expected 2 wheels on +X side, xs={xs:?}");
+        assert_eq!(right_cnt, 2, "expected 2 wheels on -X side, xs={xs:?}");
+        let front_cnt = zs.iter().filter(|&&z| z > 0.3).count();
+        let rear_cnt = zs.iter().filter(|&&z| z < -0.3).count();
+        assert_eq!(front_cnt, 2, "expected 2 front wheels, zs={zs:?}");
+        assert_eq!(rear_cnt, 2, "expected 2 rear wheels, zs={zs:?}");
+        eprintln!("Suzuki Escudo ReplaceRims OK: xs={xs:?}, zs={zs:?}, textures={}", built.textures.len());
     }
 }

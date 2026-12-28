@@ -207,8 +207,11 @@ fn build_ini(a: &Args) -> Result<ini::Ini> {
                 model: c.id.clone(),
                 skin: skins[(i / pool.len()) % skins.len()].clone(),
                 name: format!("AI {}", i + 1),
+                nationality: String::new(),
                 ballast: 0,
+                restrictor: 0,
                 level: a.num("--ai-level", 90).unwrap_or(90),
+                aggression: None,
             });
         }
     }

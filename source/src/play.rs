@@ -151,8 +151,11 @@ pub fn plan_weekend(
                 model: e.car.clone(),
                 skin: e.skin.clone(),
                 name: e.name.clone(),
+                nationality: String::new(),
                 ballast: e.ballast,
+                restrictor: 0,
                 level: career::ai_level_for(data, series, e),
+                aggression: None,
             })
             .collect(),
         ai_level: series.ai_level,
@@ -223,6 +226,10 @@ fn default_garage_sort() -> String {
     "name_asc".to_string()
 }
 
+fn default_strip_rows() -> u8 {
+    1
+}
+
 /// Settings chosen in the UI, kept next to the exe (career_config.json).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
@@ -239,6 +246,8 @@ pub struct Config {
     #[serde(default)]
     pub primary_skins: BTreeMap<String, String>,
     #[serde(default)]
+    pub last_track_layouts: BTreeMap<String, String>,
+    #[serde(default)]
     pub brand_overrides: BTreeMap<String, String>,
     #[serde(default)]
     pub force_2d_cars: Vec<String>,
@@ -250,6 +259,14 @@ pub struct Config {
     pub showroom_3d: bool,
     #[serde(default = "default_garage_sort")]
     pub garage_sort: String,
+    #[serde(default)]
+    pub garage_mode: Option<String>,
+    #[serde(default = "default_strip_rows")]
+    pub garage_strip_rows: u8,
+    #[serde(default)]
+    pub start_on_quick_race: bool,
+    #[serde(default)]
+    pub quick_race: Option<serde_json::Value>,
 }
 
 impl Default for Config {
@@ -262,12 +279,17 @@ impl Default for Config {
             favorite_tracks: Vec::new(),
             car_ratings: BTreeMap::new(),
             primary_skins: BTreeMap::new(),
+            last_track_layouts: BTreeMap::new(),
             brand_overrides: BTreeMap::new(),
             force_2d_cars: Vec::new(),
             hidden_cars: Vec::new(),
             unhidden_cars: Vec::new(),
             showroom_3d: true,
             garage_sort: default_garage_sort(),
+            garage_mode: None,
+            garage_strip_rows: 1,
+            start_on_quick_race: false,
+            quick_race: None,
         }
     }
 }
