@@ -1,0 +1,47 @@
+name: Build Windows executable
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "source/**"
+      - ".github/workflows/build-windows.yml"
+  workflow_dispatch: {}
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: source
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry & build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "source"
+
+      - name: cargo build --release
+        run: cargo build --release
+
+      - name: Assemble the release folder
+        shell: pwsh
+        run: |
+          $dist = "dist/Project_CORSA"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item target/release/ac_career_proto.exe "$dist/Project_CORSA.exe"
+          Copy-Item ../logos "$dist/logos" -Recurse
+          Copy-Item ../START_HERE.txt "$dist/START_HERE.txt"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Project_CORSA-windows
+          path: source/dist/Project_CORSA
+          if-no-files-found: error
