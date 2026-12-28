@@ -311,6 +311,7 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/car/primary-skin") => api_car_primary_skin(&body),
         ("POST", "/api/track/last-layout") => api_track_last_layout(&body),
         ("POST", "/api/car/transfer-brand") => api_car_transfer_brand(sh, &body),
+        ("POST", "/api/brand/icon") => api_brand_icon(&body),
         ("POST", "/api/car/force-2d") => api_car_force_2d(&body),
         ("POST", "/api/car/hidden") => api_car_hidden(&body),
         ("POST", "/api/car/open-folder") => api_open_car_folder(sh, &body),
@@ -333,6 +334,7 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/paths-check") => api_paths_check(&body),
         ("POST", "/api/pick-folder") => api_pick_folder(&body),
         ("POST", "/api/pick-avatar") => api_pick_avatar(),
+        ("GET", "/img/brand-badge") => return brand_badge(sh, &req.query),
         ("GET", p) if p.starts_with("/img/flag/") => return flag(sh, p),
         ("GET", p) if p.starts_with("/img/badge/") => return badge(sh, p),
         ("GET", p) if p.starts_with("/img/") => return image(sh, p),
@@ -374,6 +376,208 @@ fn badge(sh: &Arc<Shared>, path: &str) -> Resp {
     match std::fs::read(ac.join("content/cars").join(id).join("ui/badge.png")) {
         Ok(bytes) => Resp { status: 200, ctype: "image/png", body: bytes },
         Err(_) => Resp::err(404, "no badge"),
+    }
+}
+
+fn brand_key(brand: &str) -> String {
+    brand.trim().to_ascii_lowercase()
+}
+
+fn brand_alnum_key(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn brand_icon_ctype(ext: &str) -> &'static str {
+    match ext.to_ascii_lowercase().as_str() {
+        "svg" => "image/svg+xml",
+        "webp" => "image/webp",
+        "jpg" | "jpeg" => "image/jpeg",
+        _ => "image/png",
+    }
+}
+
+fn find_cm_brand_badge(brand: &str) -> Option<(Vec<u8>, &'static str)> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)?
+        .join("AcTools Content Manager");
+    let clean = brand.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    let target_alnum = brand_alnum_key(clean);
+    let dirs = [
+        base.join("Data (User)").join("Brand Badges"),
+        base.join("Data").join("Brand Badges"),
+    ];
+    for dir in dirs {
+        if !dir.is_dir() {
+            continue;
+        }
+        // Fast direct hit (Windows NTFS is case-insensitive, covers 98% of brands in 1 syscall)
+        if !clean.contains('/') && !clean.contains('\\') && !clean.contains("..") {
+            for (ext, ctype) in LOGO_TYPES {
+                let p = dir.join(format!("{clean}.{ext}"));
+                if let Ok(bytes) = std::fs::read(&p) {
+                    return Some((bytes, ctype));
+                }
+            }
+        }
+        // Normalized fallback (handles punctuation/hyphen/space differences like Rolls Royce <-> Rolls-Royce)
+        if !target_alnum.is_empty() {
+            if let Ok(rd) = std::fs::read_dir(&dir) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    if p.is_file() {
+                        let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                        if brand_alnum_key(stem) == target_alnum {
+                            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("png");
+                            if LOGO_TYPES.iter().any(|(e, _)| e.eq_ignore_ascii_case(ext)) {
+                                if let Ok(bytes) = std::fs::read(&p) {
+                                    return Some((bytes, brand_icon_ctype(ext)));
+                                }
+                            }
+                        }
+                    } else if p.is_dir() {
+                        let dname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                        if brand_alnum_key(dname) == target_alnum {
+                            if let Ok(sub) = std::fs::read_dir(&p) {
+                                for se in sub.flatten() {
+                                    let sp = se.path();
+                                    if sp.is_file() {
+                                        let ext = sp.extension().and_then(|s| s.to_str()).unwrap_or("");
+                                        if LOGO_TYPES.iter().any(|(e, _)| e.eq_ignore_ascii_case(ext)) {
+                                            if let Ok(bytes) = std::fs::read(&sp) {
+                                                return Some((bytes, brand_icon_ctype(ext)));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Unified brand logo endpoint:
+/// 1. User's custom override (`brand_icons` in career_config.json: image file or picked car badge)
+/// 2. Content Manager's User & Official Brand Badges (224 crisp transparent logos)
+/// 3. Fallback car's `ui/badge.png`
+fn brand_badge(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Resp {
+    let brand = query.get("brand").map(|s| s.as_str()).unwrap_or("");
+    let fallback_car = query.get("car").map(|s| s.as_str()).unwrap_or("");
+    let ac = sh.paths.lock().unwrap().ac.clone();
+    let key = brand_key(brand);
+    if !key.is_empty() {
+        let cfg = play::load_config();
+        if let Some(val) = cfg.brand_icons.get(&key) {
+            if let Some(fname) = val.strip_prefix("file:") {
+                if safe_segment(fname) {
+                    let p = play::exe_dir().join("brand_badges").join(fname);
+                    if let Ok(bytes) = std::fs::read(&p) {
+                        let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("png");
+                        return Resp { status: 200, ctype: brand_icon_ctype(ext), body: bytes };
+                    }
+                }
+            } else if let Some(cid) = val.strip_prefix("car:") {
+                if safe_segment(cid) {
+                    if let Ok(bytes) = std::fs::read(ac.join("content/cars").join(cid).join("ui/badge.png")) {
+                        return Resp { status: 200, ctype: "image/png", body: bytes };
+                    }
+                }
+            }
+        }
+        if let Some((bytes, ctype)) = find_cm_brand_badge(brand) {
+            return Resp { status: 200, ctype, body: bytes };
+        }
+    }
+    if safe_segment(fallback_car) {
+        if let Ok(bytes) = std::fs::read(ac.join("content/cars").join(fallback_car).join("ui/badge.png")) {
+            return Resp { status: 200, ctype: "image/png", body: bytes };
+        }
+    }
+    Resp::err(404, "no brand badge")
+}
+
+fn remove_custom_brand_icon_file(val: &str) {
+    if let Some(fname) = val.strip_prefix("file:") {
+        if safe_segment(fname) {
+            let _ = std::fs::remove_file(play::exe_dir().join("brand_badges").join(fname));
+        }
+    }
+}
+
+fn api_brand_icon(body: &Value) -> Result<Value> {
+    let brand = body["brand"].as_str().unwrap_or("").trim();
+    let key = brand_key(brand);
+    if key.is_empty() {
+        bail!("missing brand");
+    }
+    let mut cfg = play::load_config();
+    if body["remove"].as_bool() == Some(true) {
+        if let Some(old) = cfg.brand_icons.remove(&key) {
+            remove_custom_brand_icon_file(&old);
+        }
+        play::save_config(&cfg)?;
+        return Ok(json!({ "changed": true, "brand_icons": cfg.brand_icons }));
+    }
+    if let Some(car_id) = body["car"].as_str().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if !safe_segment(car_id) {
+            bail!("invalid car id");
+        }
+        if let Some(old) = cfg.brand_icons.insert(key, format!("car:{car_id}")) {
+            remove_custom_brand_icon_file(&old);
+        }
+        play::save_config(&cfg)?;
+        return Ok(json!({ "changed": true, "brand_icons": cfg.brand_icons }));
+    }
+    #[cfg(windows)]
+    {
+        let picked = rfd::FileDialog::new()
+            .set_title(&format!("Choose brand icon: {brand}"))
+            .add_filter("Pictures", &["png", "svg", "webp", "jpg", "jpeg"])
+            .pick_file();
+        let Some(file) = picked else {
+            return Ok(json!({ "changed": false, "brand_icons": cfg.brand_icons }));
+        };
+        let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !LOGO_TYPES.iter().any(|(e, _)| *e == ext) {
+            bail!("choose a PNG, SVG, WebP or JPG picture");
+        }
+        if std::fs::metadata(&file)?.len() > 5 * 1024 * 1024 {
+            bail!("that picture is over 5 MB - choose a smaller one");
+        }
+        let bytes = std::fs::read(&file)?;
+        let dir = play::exe_dir().join("brand_badges");
+        std::fs::create_dir_all(&dir)?;
+        let mut h: u64 = 0xcbf29ce484222325;
+        for &b in key.as_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        let slug: String = key
+            .chars()
+            .take(28)
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let fname = format!("{slug}_{h:08x}.{ext}");
+        if let Some(old) = cfg.brand_icons.get(&key).cloned() {
+            remove_custom_brand_icon_file(&old);
+        }
+        std::fs::write(dir.join(&fname), bytes)?;
+        cfg.brand_icons.insert(key, format!("file:{fname}"));
+        play::save_config(&cfg)?;
+        Ok(json!({ "changed": true, "brand_icons": cfg.brand_icons }))
+    }
+    #[cfg(not(windows))]
+    {
+        bail!("choosing a picture is only available on Windows")
     }
 }
 
@@ -665,6 +869,7 @@ fn state(sh: &Arc<Shared>) -> Result<Value> {
         "favorite_tracks": cfg.favorite_tracks,
         "car_ratings": cfg.car_ratings,
         "primary_skins": cfg.primary_skins,
+        "brand_icons": cfg.brand_icons,
         "last_track_layouts": last_track_layouts,
         "force_2d_cars": cfg.force_2d_cars,
         "hidden_cars": cfg.hidden_cars,

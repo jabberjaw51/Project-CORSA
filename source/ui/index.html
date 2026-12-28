@@ -1497,6 +1497,12 @@ const I18N = {
     transfer_search: "Search brand or type a new brand name…",
     transfer_custom_btn: "Use \"{name}\"",
     ctx_transfer_brand: "Transfer brand…",
+    ctx_brand_icon_file: "Change brand icon (image)…",
+    ctx_brand_icon_car: "Pick icon from a car of this brand…",
+    ctx_brand_icon_reset: "Restore default brand icon",
+    brand_icon_pick_title: "Choose icon for {brand}",
+    brand_icon_pick_sub: "Click any car below to use its badge as the icon for {brand}, or pick an image file from your PC.",
+    brand_icon_file_btn: "Choose image from PC…",
     country_no_location: "No Location",
     tb_ok: "OK",
     tb_country: "Country",
@@ -2134,6 +2140,12 @@ const I18N = {
     transfer_search: "Buscar marca ou digitar o nome de uma nova marca…",
     transfer_custom_btn: "Usar \"{name}\"",
     ctx_transfer_brand: "Transferir de marca…",
+    ctx_brand_icon_file: "Trocar ícone da marca (imagem)…",
+    ctx_brand_icon_car: "Escolher ícone de um carro da marca…",
+    ctx_brand_icon_reset: "Restaurar ícone padrão da marca",
+    brand_icon_pick_title: "Escolher ícone para {brand}",
+    brand_icon_pick_sub: "Clique em qualquer carro abaixo para usar o emblema dele como ícone da marca {brand}, ou escolha uma imagem do computador.",
+    brand_icon_file_btn: "Escolher imagem do PC…",
     country_no_location: "Sem localização",
     tb_ok: "OK",
     tb_country: "País",
@@ -3525,16 +3537,26 @@ async function pickCars(current, done, maxSel) {
   renderCarBrowser();
 }
 function cbKeys(c) { return cb.mode === "brands" ? [c.brand || t("other_brand")] : cb.mode === "classes" ? [c.class || "–"] : c.tags; }
+let brandBadgeVer = 0;
+function brandBadgeUrl(brand, fallbackCarId) {
+  return `/img/brand-badge?brand=${encodeURIComponent(brand || "")}&car=${encodeURIComponent(fallbackCarId || "")}&t=${T}&v=${brandBadgeVer}`;
+}
+function hasCustomBrandIcon(brand) {
+  const k = String(brand || "").trim().toLowerCase();
+  return !!(k && S && S.brand_icons && S.brand_icons[k]);
+}
 function badgeScore(c, brand) {
   if (!c.badge_ok) return -1;
   let s = 10;
   const rawEq = (c.raw_brand || "").trim().toLowerCase() === (brand || "").trim().toLowerCase();
   if (rawEq) s += 50;
-  if (c.id.startsWith("ks_")) s += 40;
+  const auth = (c.author || "").trim().toLowerCase();
+  if (auth.includes("kunos")) s += 80;
+  if (c.id.startsWith("ks_")) s += 30;
   const kunosPrefixes = ["ferrari_", "bmw_", "lotus_", "mercedes_", "mclaren_", "pagani_", "abarth", "alfa_romeo_", "ruf_", "tatuus", "ktm_", "shelby_", "p4-5_"];
-  if (kunosPrefixes.some((p) => c.id.startsWith(p))) s += 35;
+  if (kunosPrefixes.some((p) => c.id.startsWith(p))) s += 25;
   const lowerId = c.id.toLowerCase();
-  if (lowerId.includes("traffic") || lowerId.includes("getturbo") || lowerId.includes("mnba") || lowerId.includes("bcrc") || lowerId.includes("bsr")) s -= 25;
+  if (/(traffic|getturbo|mnba|bcrc|bsr|exmods|nohesi|prvvy|^lm_)/.test(lowerId)) s -= 35;
   return s;
 }
 
@@ -3558,7 +3580,7 @@ function cbFiltered() {
 function cbTiles() {
   if (cb.mode === "all") return `<div class="sub" style="padding:14px">${esc(t("all_cars_hint"))}</div>`;
   return `<div class="bw-tiles">${cbGroups().map(([k, e]) => `<button class="ctile ${cb.filter === k ? "on" : ""}" data-f="${esc(k)}"><span class="cnt">${e.n}</span>
-    <div class="flag"><span class="fbk">${esc(shortCode(k))}</span>${cb.mode === "brands" ? `<img src="/img/badge/${encodeURIComponent(e.first)}?t=${T}" onload="this.parentNode.classList.add('has')" onerror="this.remove()">` : ""}</div><b>${esc(k)}</b></button>`).join("")}</div>`;
+    <div class="flag"><span class="fbk">${esc(shortCode(k))}</span>${cb.mode === "brands" ? `<img src="${brandBadgeUrl(k, e.first)}" onload="this.parentNode.classList.add('has')" onerror="this.remove()">` : ""}</div><b>${esc(k)}</b></button>`).join("")}</div>`;
 }
 function cbRows() {
   const rows = cbFiltered(), shown = rows.slice(0, 150);
@@ -4606,8 +4628,8 @@ function garageScreen() {
           <span class="sub" style="margin-left:auto">${esc(t("garage_brands_cars_cnt", { b: brands.length, c: totalCars }))}</span>
         </div>
         <div class="gt-sr-grid">${brands.map(([b, info]) => `
-          <button type="button" class="gt-sr-node" data-gtbrand="${esc(b)}" data-gt-tip="${esc(t("garage_cars_count", { n: info.count }))}">
-            <div class="logo"><span class="fbk">${esc(shortCode(b))}</span><img src="/img/badge/${encodeURIComponent(info.firstId)}?t=${T}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></div>
+          <button type="button" class="gt-sr-node" data-gtbrand="${esc(b)}" data-ctx-brand="${esc(b)}" data-gt-tip="${esc(t("garage_cars_count", { n: info.count }))}">
+            <div class="logo"><span class="fbk">${esc(shortCode(b))}</span><img src="${brandBadgeUrl(b, info.firstId)}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></div>
             <div class="gt-car3d-slot" data-gt3d-tex="__white__"></div>
             <span class="bnm">${esc(b)}</span>
             <span class="bcnt">${esc(t("garage_cars_count", { n: info.count }))}</span>
@@ -4621,9 +4643,9 @@ function garageScreen() {
   if (G.mode === "brands" && G.brand === null) {
     const brands = garageBrands();
     return `<div class="gt-wrap">${top}<div class="gt-body" id="gt-body"><div class="gt-brands">${brands.map(([b, info]) => `
-      <button class="gt-brand" data-gtbrand="${esc(b)}">
+      <button class="gt-brand" data-gtbrand="${esc(b)}" data-ctx-brand="${esc(b)}">
         <span class="cnt">${info.count}</span>
-        <div class="logo"><span class="fbk">${esc(shortCode(b))}</span><img src="/img/badge/${encodeURIComponent(info.firstId)}?t=${T}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></div>
+        <div class="logo"><span class="fbk">${esc(shortCode(b))}</span><img src="${brandBadgeUrl(b, info.firstId)}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></div>
         <b>${esc(b)}</b>
       </button>`).join("") || `<div class="sub">${esc(t("garage_no_match"))}</div>`}</div></div></div>`;
   }
@@ -4650,7 +4672,7 @@ function garageScreen() {
       const firstCar = ids.length ? carById.get(ids[0]) : null;
       const bgImg = firstCar ? `<img class="pin-bg" src="${carImg(firstCar.id, primarySkinOf(firstCar))}" loading="lazy" onerror="this.remove()">` : "";
       const topLeft = p.kind === "brand" && firstCar
-        ? `<img class="pin-badge" src="/img/badge/${encodeURIComponent(firstCar.id)}?t=${T}" onerror="this.remove()">`
+        ? `<img class="pin-badge" src="${brandBadgeUrl(p.title, firstCar.id)}" onerror="this.remove()">`
         : `<span class="pin-glyph">${esc(glyphByKind[p.kind] || "CM")}</span>`;
       const cleanFlt = (p.filter || "").replace(/^enabled\+\s*&\s*/i, "");
       return `<button type="button" class="gt-pin" style="--pin-c:${col}" data-gtpin="${esc(p.title)}" title="${esc(p.filter)}">
@@ -4727,8 +4749,8 @@ function garageScreen() {
     for (const [ct, cnt] of countryCounts.entries()) {
       if (cnt > maxCt) { maxCt = cnt; brandCountry = ct; }
     }
-    brandBanner = `<div class="gt-brand-banner">
-      <img class="gt-bb-logo" src="/img/badge/${encodeURIComponent(badgeCarId)}?t=${T}" onerror="this.remove()">
+    brandBanner = `<div class="gt-brand-banner" data-ctx-brand="${esc(G.brand)}">
+      <img class="gt-bb-logo" src="${brandBadgeUrl(G.brand, badgeCarId)}" onerror="this.remove()">
       <b class="gt-bb-name">${esc(G.brand)}</b>
       ${brandCountry ? `<span class="gt-bb-sep"></span><img class="gt-bb-flag" src="${flagUrl(brandCountry)}" onerror="this.remove()"><span class="gt-bb-country">${esc(brandCountry)}</span>` : ""}
       <span class="sub" style="margin-left:auto;font-variant-numeric:tabular-nums"><b style="color:#fff">${carIdx + 1}</b> / ${list.length}</span>
@@ -4746,7 +4768,7 @@ function garageScreen() {
   return `<div class="gt-wrap">${top}${brandBanner}<div class="gt-show ${stripRows === 2 ? "rows2" : ""}">
     <div class="gt-stage">
       <div class="gt-visual" id="gt-visual" data-ctx-car="${esc(sel.id)}" data-ctx-skin="${esc(curSkin.id)}">
-        <img class="gt-badge-corner" src="/img/badge/${encodeURIComponent(sel.id)}?t=${T}" onerror="this.remove()">
+        <img class="gt-badge-corner" src="${brandBadgeUrl(sel.brand || "", sel.id)}" onerror="this.remove()">
         <div class="gt-3d-ctrl">
           ${use3d ? (() => {
             const p = SHOWROOM.getPreset();
@@ -5701,9 +5723,9 @@ async function openTransferBrandModal(carId) {
     const grid = $("#tb-grid");
     if (grid) {
       grid.innerHTML = list.map(([b, info]) => `
-        <button type="button" class="tb-brand ${b === curBrand ? "cur" : ""}" data-tb-pick="${esc(b)}">
+        <button type="button" class="tb-brand ${b === curBrand ? "cur" : ""}" data-tb-pick="${esc(b)}" data-ctx-brand="${esc(b)}">
           <span class="cnt">${info.count}</span>
-          <div class="logo"><span class="fbk">${esc(shortCode(b))}</span><img src="/img/badge/${encodeURIComponent(info.firstId)}?t=${T}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></div>
+          <div class="logo"><span class="fbk">${esc(shortCode(b))}</span><img src="${brandBadgeUrl(b, info.firstId)}" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></div>
           <b>${esc(b)}</b>
         </button>`).join("");
       grid.querySelectorAll("[data-tb-pick]").forEach((btn) => {
@@ -5821,11 +5843,96 @@ function openCarContextMenu(x, y, carId, skinId) {
   m.style.top = Math.max(8, py) + "px";
 }
 
+function openBrandContextMenu(x, y, brand) {
+  const m = $("#ctx-menu");
+  if (!m || !brand) return;
+  const custom = hasCustomBrandIcon(brand);
+  m.innerHTML = `
+    <div class="ctx-head" title="${esc(brand)}">${esc(brand)}</div>
+    <button type="button" class="ctx-item" data-ctx-act="brand-icon-file">${esc(t("ctx_brand_icon_file"))}</button>
+    <button type="button" class="ctx-item" data-ctx-act="brand-icon-car">${esc(t("ctx_brand_icon_car"))}</button>
+    ${custom ? `<div class="ctx-sep"></div><button type="button" class="ctx-item" data-ctx-act="brand-icon-reset">${esc(t("ctx_brand_icon_reset"))}</button>` : ""}
+  `;
+  m.dataset.carId = "";
+  m.dataset.skinId = "";
+  m.dataset.brand = brand;
+  m.classList.remove("hidden");
+  const rect = m.getBoundingClientRect();
+  const px = Math.min(x, window.innerWidth - rect.width - 8);
+  const py = Math.min(y, window.innerHeight - rect.height - 8);
+  m.style.left = Math.max(8, px) + "px";
+  m.style.top = Math.max(8, py) + "px";
+}
+
+function openBrandIconCarModal(brand) {
+  if (!brand) return;
+  const cars = (cat.cars || []).filter((c) => !c.variant_of && c.badge_ok && (c.brand || t("other_brand")) === brand);
+  cars.sort((a, b) => badgeScore(b, brand) - badgeScore(a, brand) || cmCmp(a.name, b.name));
+  const pickFromFile = async () => {
+    try {
+      const r = await post("/api/brand/icon", { brand });
+      if (r.changed) {
+        if (S) S.brand_icons = r.brand_icons || {};
+        brandBadgeVer++;
+        closeOverlay();
+        render();
+      }
+    } catch (e) { alert(e.message); }
+  };
+  const pickFromCar = async (carId) => {
+    try {
+      const r = await post("/api/brand/icon", { brand, car: carId });
+      if (r.changed) {
+        if (S) S.brand_icons = r.brand_icons || {};
+        brandBadgeVer++;
+        closeOverlay();
+        render();
+      }
+    } catch (e) { alert(e.message); }
+  };
+  overlayWide(`
+    <h2 style="margin:2px 0 4px">${esc(t("brand_icon_pick_title", { brand }))}</h2>
+    <div class="sub" style="margin-bottom:12px">${esc(t("brand_icon_pick_sub", { brand }))}</div>
+    <div class="tb-brands" id="bi-grid">${cars.map((c) => `
+      <button type="button" class="tb-brand" data-bi-car="${esc(c.id)}" title="${esc(c.name)} (${esc(c.id)})">
+        <div class="logo has"><img src="/img/badge/${encodeURIComponent(c.id)}?t=${T}" onerror="this.remove()"></div>
+        <b>${esc(c.name)}</b>
+      </button>`).join("") || `<div class="sub" style="padding:12px">${esc(t("garage_no_match"))}</div>`}</div>
+    <div class="cm-bar">
+      <button type="button" class="btn" id="bi-pick-file" style="padding:8px 18px;font-size:12px;clip-path:none">${esc(t("brand_icon_file_btn"))}</button>
+      ${hasCustomBrandIcon(brand) ? `<button type="button" class="btn ghost" id="bi-reset" style="padding:8px 14px;font-size:12px">${esc(t("ctx_brand_icon_reset"))}</button>` : ""}
+      <span style="flex:1"></span>
+      <button type="button" class="btn ghost" onclick="closeOverlay()">${esc(t("close_btn"))}</button>
+    </div>
+  `);
+  const g = $("#bi-grid");
+  if (g) g.querySelectorAll("[data-bi-car]").forEach((btn) => { btn.onclick = () => pickFromCar(btn.dataset.biCar); });
+  const pf = $("#bi-pick-file");
+  if (pf) pf.onclick = pickFromFile;
+  const rs = $("#bi-reset");
+  if (rs) rs.onclick = async () => {
+    try {
+      const r = await post("/api/brand/icon", { brand, remove: true });
+      if (S) S.brand_icons = r.brand_icons || {};
+      brandBadgeVer++;
+      closeOverlay();
+      render();
+    } catch (e) { alert(e.message); }
+  };
+}
+
 document.addEventListener("contextmenu", (e) => {
   const el = e.target.closest && e.target.closest("[data-ctx-car]");
-  if (!el) return;
-  e.preventDefault();
-  openCarContextMenu(e.clientX, e.clientY, el.dataset.ctxCar, el.dataset.ctxSkin || "");
+  if (el) {
+    e.preventDefault();
+    openCarContextMenu(e.clientX, e.clientY, el.dataset.ctxCar, el.dataset.ctxSkin || "");
+    return;
+  }
+  const bel = e.target.closest && e.target.closest("[data-ctx-brand]");
+  if (bel) {
+    e.preventDefault();
+    openBrandContextMenu(e.clientX, e.clientY, bel.dataset.ctxBrand);
+  }
 });
 
 document.addEventListener("click", async (e) => {
@@ -5834,11 +5941,21 @@ document.addEventListener("click", async (e) => {
   const btn = e.target.closest && e.target.closest("#ctx-menu [data-ctx-act]");
   if (!btn) { closeCtxMenu(); return; }
   const act = btn.dataset.ctxAct;
-  const carId = m.dataset.carId, skinId = m.dataset.skinId || "";
+  const carId = m.dataset.carId, skinId = m.dataset.skinId || "", brandCtx = m.dataset.brand || "";
   const car = (cat.cars || []).find((c) => c.id === carId);
   closeCtxMenu();
   try {
-    if (act === "rate") {
+    if (act === "brand-icon-file") {
+      const r = await post("/api/brand/icon", { brand: brandCtx });
+      if (r.changed) { if (S) S.brand_icons = r.brand_icons || {}; brandBadgeVer++; render(); }
+    } else if (act === "brand-icon-car") {
+      openBrandIconCarModal(brandCtx);
+    } else if (act === "brand-icon-reset") {
+      const r = await post("/api/brand/icon", { brand: brandCtx, remove: true });
+      if (S) S.brand_icons = r.brand_icons || {};
+      brandBadgeVer++;
+      render();
+    } else if (act === "rate") {
       await rateCar(carId, +btn.dataset.val);
     } else if (act === "pause3d") {
       SHOWROOM.togglePause();
