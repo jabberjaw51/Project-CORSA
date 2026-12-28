@@ -37,7 +37,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item target/release/ac_career_proto.exe "$dist/Project_CORSA.exe"
           Copy-Item ../logos "$dist/logos" -Recurse
-          Copy-Item ../START_HERE.txt "$dist/START_HERE.txt"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
