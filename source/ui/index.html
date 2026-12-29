@@ -883,6 +883,14 @@ a,code{color:#ffd23c}
   .qr-opp-row .sub2{font-size:11.5px}
   .qr-ico-btn{padding:4px 10px;font-size:12.5px}
 }
+table.sg th, table.sg td { text-align: center; padding: 6px 8px; border: 1px solid rgba(255,255,255,.1); white-space: nowrap; }
+table.sg .sg-name { text-align: left; }
+table.sg sup { font-size: 9px; margin-left: 1px; }
+table.sg td.p1 { background: #d4af37; color: #111; font-weight: 700; }
+table.sg td.p2 { background: #c0c5ce; color: #111; font-weight: 700; }
+table.sg td.p3 { background: #cd7f32; color: #111; font-weight: 700; }
+table.sg td.dsq { background: #000; color: #fff; font-weight: 700; }
+.sg-flag { height: 11px; vertical-align: middle; }
 </style>
 </head>
 <body>
@@ -1031,6 +1039,7 @@ const I18N = {
     col_car: "Car",
     col_skill: "Skill",
     col_pts: "Pts",
+    sg_legend: "P = pole position · F = fastest lap",
     col_year: "Year",
     col_series: "Series",
     col_wins: "Wins",
@@ -1339,6 +1348,9 @@ const I18N = {
     qr_start_pos_last: "{pos} (Last)",
     qr_start_pos_of: "{pos} of {total}",
     qr_start_pos_random: "Random",
+    qr_start_pos_random_tip: "Randomize the whole grid, including your car's starting position",
+    qr_start_pos_rnd_ai: "Random except me",
+    qr_start_pos_rnd_ai_tip: "Randomize all opponent cars on the grid while keeping your chosen starting position",
     qr_lay_prev_tip: "Previous layout",
     qr_lay_next_tip: "Next layout",
     qr_change_short: "Change",
@@ -1398,7 +1410,7 @@ const I18N = {
     qr_cm_preset_pick: "Choose a Content Manager Race Grid preset…",
     qr_cm_preset_none: "No Race Grid presets found in Content Manager.",
     qr_cm_preset_info: "Preset with {inst} installed car(s) (of {tot}) — the slider below limits how many enter the track while keeping their official skins.",
-    qr_shuffle_lbl: "Shuffle cars when limiting grid",
+    qr_shuffle_lbl: "Shuffle opponents order",
     showroom_h: "Garage 3D Showroom",
     showroom_sub: "Render an interactive rotating 3D model of each car (with CSP ext_config parts and studio lighting). Disable to use fast 2D previews only.",
     showroom_3d_toggle: "Enable 3D Showroom in Garage (WebGL2)",
@@ -1675,6 +1687,7 @@ const I18N = {
     col_car: "Carro",
     col_skill: "Nível",
     col_pts: "Pts",
+    sg_legend: "P = pole position · F = volta mais rápida",
     col_year: "Ano",
     col_series: "Categoria",
     col_wins: "Vitórias",
@@ -1983,6 +1996,9 @@ const I18N = {
     qr_start_pos_last: "{pos} (Último)",
     qr_start_pos_of: "{pos} de {total}",
     qr_start_pos_random: "Aleatória",
+    qr_start_pos_random_tip: "Randomiza todo o grid, incluindo a posição de largada do seu carro",
+    qr_start_pos_rnd_ai: "Todos menos o meu",
+    qr_start_pos_rnd_ai_tip: "Randomiza todos os adversários no grid, mas mantém a posição de largada que você escolher para o seu carro",
     qr_lay_prev_tip: "Traçado anterior",
     qr_lay_next_tip: "Próximo traçado",
     qr_change_short: "Trocar",
@@ -2042,7 +2058,7 @@ const I18N = {
     qr_cm_preset_pick: "Escolha um preset de Grid do Content Manager…",
     qr_cm_preset_none: "Nenhum preset de Race Grid encontrado no Content Manager.",
     qr_cm_preset_info: "Preset com {inst} carro(s) instalado(s) (de {tot}) — o slider abaixo limita quantos vão para a pista mantendo as pinturas oficiais do preset.",
-    qr_shuffle_lbl: "Sortear/embaralhar carros do preset ao limitar o grid",
+    qr_shuffle_lbl: "Embaralhar ordem dos adversários",
     showroom_h: "Showroom 3D na Garagem",
     showroom_sub: "Exibe o carro em 3D girando em estúdio (com suporte a peças e rodas do CSP ext_config.ini). Desative para usar apenas fotos 2D.",
     showroom_3d_toggle: "Ativar Showroom 3D na Garagem (WebGL2)",
@@ -2716,11 +2732,19 @@ function calendarScreen(c) {
     }).join("");
 }
 function standingsScreen(c) {
-  return `<div class="grid" style="grid-template-columns:${c.standings.length > 1 ? "1fr 1fr" : "1fr"}">` +
-    c.standings.map((g) => `<div class="card"><h3>${esc(g.group)} · ${c.year}</h3>
-      <table><thead><tr><th>${esc(t("col_pos"))}</th><th>${esc(t("col_driver"))}</th><th>${esc(t("col_team"))}</th><th class="num">${esc(t("col_pts"))}</th></tr></thead><tbody>
-      ${g.rows.map((r) => `<tr class="${r.me ? "me" : ""}"><td class="pos">${r.pos}</td><td>${esc(r.name)}</td><td class="dim">${esc(r.team)}</td><td class="num">${r.points}</td></tr>`).join("")}
-      </tbody></table></div>`).join("") + `</div>`;
+  const flag = (n) => n ? `<img class="sg-flag" src="${flagUrl(n)}" onerror="this.remove()">` : "";
+  const code = (ev) => ev.track.replace(/^(ks|rt)_/, "").slice(0, 3).toUpperCase();
+  const cell = (r) => {
+    if (!r) return "<td></td>";
+    const kind = r.dsq ? "dsq" : r.ret ? "" : ["", "p1", "p2", "p3"][r.pos] || "";
+    const text = r.dsq ? "DSQ" : r.ret ? "Ret" : r.pos;
+    return `<td class="${kind}">${text}<sup>${r.pole ? "P" : ""}${r.fl ? "F" : ""}</sup></td>`;
+  };
+  return c.standings.map((g) => `<div class="card" style="margin-bottom:18px"><h3>${esc(g.group)} · ${c.year}</h3>
+    <div style="overflow-x:auto"><table class="sg"><thead><tr><th>${esc(t("col_pos"))}</th><th class="sg-name">${esc(t("col_driver"))}</th>
+    ${c.calendar.map((ev) => `<th title="${esc(ev.name)}">${esc(code(ev))}<br>${flag(ev.country)}</th>`).join("")}<th>${esc(t("col_pts"))}</th></tr></thead><tbody>
+    ${g.rows.map((r) => `<tr class="${r.me ? "me" : ""}"><td class="pos">${r.pos}</td><td class="sg-name">${flag(r.country)} ${esc(r.name)}<div class="sub">${esc(r.team)}</div></td>${r.rounds.map(cell).join("")}<td><b>${r.points}</b></td></tr>`).join("")}
+    </tbody></table></div><div class="sub" style="margin-top:10px">${esc(t("sg_legend"))}</div></div>`).join("");
 }
 
 /* ---------------------------------------------------------------- team / map / driver */
@@ -7698,7 +7722,8 @@ const QR = {
   aiPool: [],
   cmGrids: null,
   cmPresetName: "",
-  aiShuffle: true,
+  aiShuffle: false,
+  gridRandomMode: "none", // "none" | "ai_only" | "all"
   workingEntries: [],
   workingSourceKey: "",
   workingDirty: false,
@@ -7759,6 +7784,7 @@ function serializeQrState() {
     aiPool: QR.aiPool,
     cmPresetName: QR.cmPresetName,
     aiShuffle: QR.aiShuffle,
+    gridRandomMode: QR.gridRandomMode,
     workingEntries: QR.workingEntries,
     workingSourceKey: QR.workingSourceKey,
     workingDirty: QR.workingDirty,
@@ -7819,7 +7845,16 @@ function restoreQrState(saved) {
   assignIf("aiMode", (v) => ["same_class", "same_car", "custom_pool", "cm_preset"].includes(v));
   assignIf("aiPool", Array.isArray);
   assignIf("cmPresetName", (v) => typeof v === "string");
-  assignIf("aiShuffle", (v) => typeof v === "boolean");
+  if (["none", "ai_only", "all"].includes(saved.gridRandomMode)) {
+    QR.gridRandomMode = saved.gridRandomMode;
+    QR.startPosRandom = QR.gridRandomMode === "all";
+    QR.aiShuffle = QR.gridRandomMode !== "none";
+  } else {
+    // Migrate legacy config where aiShuffle defaulted to true unexpectedly: follow explicit random toggle.
+    QR.startPosRandom = !!saved.startPosRandom;
+    QR.gridRandomMode = QR.startPosRandom ? "all" : "none";
+    QR.aiShuffle = QR.startPosRandom;
+  }
   if (Array.isArray(saved.workingEntries)) {
     QR.workingEntries = saved.workingEntries
       .filter((e) => e && typeof e.car === "string" && e.car.length > 0)
@@ -7832,7 +7867,6 @@ function restoreQrState(saved) {
   assignIf("sequentialSkins", (v) => typeof v === "boolean");
   assignIf("gridTotal", (v) => typeof v === "number" && v >= 2);
   assignIf("startPos", (v) => typeof v === "number" && v >= 1);
-  assignIf("startPosRandom", (v) => typeof v === "boolean");
   assignIf("aiLevel", (v) => typeof v === "number");
   assignIf("aiLevelMin", (v) => typeof v === "number");
   assignIf("aiAggr", (v) => typeof v === "number");
@@ -8498,9 +8532,12 @@ function quickRaceScreen() {
               </div>
             </div>
             ${QR.mode === "race" ? `<div class="qr-ctl">
-              <div class="qr-ctl-h">
+              <div class="qr-ctl-h" style="gap:6px;flex-wrap:wrap">
                 <span>${esc(t("qr_start_pos_lbl"))}: <b id="qr-spos-val" style="color:#ffd23c">${esc(fmtStartPos(QR.startPos, QR.gridTotal, QR.startPosRandom))}</b></span>
-                <button type="button" class="qr-pill-btn ${QR.startPosRandom ? "on" : ""}" id="qr-spos-rnd">${esc(t("qr_start_pos_random"))}</button>
+                <div style="display:flex;gap:5px;flex-wrap:wrap">
+                  <button type="button" class="qr-pill-btn ${QR.gridRandomMode === "ai_only" ? "on" : ""}" id="qr-spos-rnd-ai" title="${esc(t("qr_start_pos_rnd_ai_tip"))}">${esc(t("qr_start_pos_rnd_ai"))}</button>
+                  <button type="button" class="qr-pill-btn ${QR.gridRandomMode === "all" ? "on" : ""}" id="qr-spos-rnd" title="${esc(t("qr_start_pos_random_tip"))}">${esc(t("qr_start_pos_random"))}</button>
+                </div>
               </div>
               <input type="range" id="qr-spos" min="1" max="${QR.gridTotal}" step="1" value="${QR.startPos}" style="${QR.startPosRandom ? "opacity:.4;pointer-events:none" : ""}">
             </div>` : QR.mode === "weekend" ? `<div class="qr-ctl">
@@ -8702,6 +8739,8 @@ function wireQuickRace() {
           QR.aiAggr = g.ai_aggression;
           QR.aiAggrMin = g.ai_aggression_min != null ? Math.min(g.ai_aggression, g.ai_aggression_min) : g.ai_aggression;
         }
+        QR.aiShuffle = !!g.shuffle_candidates;
+        QR.gridRandomMode = QR.startPosRandom ? "all" : (QR.aiShuffle ? "ai_only" : "none");
       }
       syncQrWorkingEntries(true);
       QR.gridTotal = Math.max(1, (QR.workingEntries ? QR.workingEntries.length : 0) + 1);
@@ -8710,8 +8749,18 @@ function wireQuickRace() {
       render();
     };
   }
+  const setGridRandomMode = (mode) => {
+    QR.gridRandomMode = mode;
+    QR.startPosRandom = mode === "all";
+    QR.aiShuffle = mode !== "none";
+    saveQrStateDebounced();
+    render();
+  };
   const shuf = $("#qr-shuffle");
-  if (shuf) shuf.onchange = () => { QR.aiShuffle = shuf.checked; saveQrStateDebounced(); };
+  if (shuf) shuf.onchange = () => {
+    if (shuf.checked) setGridRandomMode(QR.startPosRandom ? "all" : "ai_only");
+    else setGridRandomMode("none");
+  };
   const bindListCtx = (el) => {
     if (!el) return;
     el.addEventListener("contextmenu", (e) => {
@@ -8866,7 +8915,9 @@ function wireQuickRace() {
     };
   }
   const sposRnd = $("#qr-spos-rnd");
-  if (sposRnd) sposRnd.onclick = () => { QR.startPosRandom = !QR.startPosRandom; saveQrStateDebounced(); render(); };
+  if (sposRnd) sposRnd.onclick = () => setGridRandomMode(QR.gridRandomMode === "all" ? "none" : "all");
+  const sposRndAi = $("#qr-spos-rnd-ai");
+  if (sposRndAi) sposRndAi.onclick = () => setGridRandomMode(QR.gridRandomMode === "ai_only" ? "none" : "ai_only");
   const lapsRng = $("#qr-laps-range");
   if (lapsRng) {
     lapsRng.oninput = () => {
@@ -9048,7 +9099,7 @@ async function startQuickRace() {
       ai_mode: useWorkingEntries ? "cm_preset" : QR.aiMode,
       ai_pool: QR.aiPool,
       ai_entries: useWorkingEntries ? QR.workingEntries : [],
-      ai_shuffle: QR.aiMode === "cm_preset" ? QR.aiShuffle : (QR.workingDirty ? false : true),
+      ai_shuffle: !!QR.aiShuffle,
       sequential_skins: QR.sequentialSkins,
       player_ballast: QR.playerBallast || 0,
       player_restrictor: QR.playerRestrictor || 0,

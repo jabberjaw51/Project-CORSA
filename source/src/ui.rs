@@ -1008,6 +1008,7 @@ fn career_json(
                     "wind_min": w.wind_min, "wind_max": w.wind_max })
         });
         calendar.push(json!({
+            "country": tracks_cat.and_then(|l| l.iter().find(|t| t.id == ev.track)).map(|t| t.country.clone()).unwrap_or_default(),
             "weather": wx, "i": i, "track": ev.track, "layout": ev.layout, "kit": ev.kit,
             "name": track.as_ref().map(|t| t.name.clone()).unwrap_or_else(|| ev.track.clone()),
             "length_m": track.as_ref().and_then(|t| t.length_m),
@@ -1032,6 +1033,26 @@ fn career_json(
 
     let mut groups: Vec<String> = save.season.roster.iter().map(|e| e.group.clone()).collect::<BTreeSet<_>>().into_iter().collect();
     groups.sort_by_key(|g| if *g == save.group { 0 } else { 1 });
+    // The player's own flag is whatever their game is set to.
+    let player_country = std::fs::read_to_string(paths.docs.join("cfg/race.ini"))
+        .ok()
+        .and_then(|t| crate::ini::Ini::parse(&t).get("CAR_0", "NATIONALITY").map(|s| s.trim().to_string()))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Brazil".into());
+    // One cell per round for the season grid.
+    let round_cells = |name: &str, me: bool| -> Vec<Value> {
+        (0..series.calendar.len())
+            .map(|i| match save.season.races.iter().find(|r| r.event == i) {
+                Some(r) => match r.field.iter().find(|f| f.name == name) {
+                    Some(f) => json!(f),
+                    // older saves only kept the player's result
+                    None if me => json!({ "pos": r.finish, "ret": r.dnf }),
+                    None => Value::Null,
+                },
+                None => Value::Null,
+            })
+            .collect()
+    };
     let standings: Vec<Value> = groups
         .iter()
         .map(|g| {
@@ -1043,6 +1064,8 @@ fn career_json(
                     let skill = e.filter(|e| !e.player).map(|e| career::ai_level_for(data, series, e));
                     json!({
                         "skill": skill,
+                        "rounds": round_cells(name, *me),
+                        "country": if *me { player_country.clone() } else { crate::weekend::home_country(name).0.to_string() },
                         "pos": i + 1, "name": name, "points": pts, "me": me,
                         "team": e.map(|e| e.team.clone()).unwrap_or_default(),
                         "car": e.map(|e| car_name(&e.car)).unwrap_or_default(),
@@ -1947,7 +1970,7 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
         .unwrap_or("Player")
         .to_string();
     let ai_mode = body["ai_mode"].as_str().unwrap_or("same_class").to_string();
-    let ai_shuffle = body["ai_shuffle"].as_bool().unwrap_or(true);
+    let ai_shuffle = body["ai_shuffle"].as_bool().unwrap_or(false);
     let ai_pool_req: Vec<String> = body["ai_pool"]
         .as_array()
         .map(|a| a.iter().filter_map(|x| x.as_str().filter(|s| safe_segment(s)).map(String::from)).collect())

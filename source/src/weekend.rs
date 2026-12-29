@@ -421,7 +421,7 @@ const HOMES: [(&str, &str, &str); 20] = [
     ("Silva", "Brazil", "BRA"), ("Tanaka", "Japan", "JPN"),
 ];
 
-fn home_country(name: &str) -> (&'static str, &'static str) {
+pub(crate) fn home_country(name: &str) -> (&'static str, &'static str) {
     let last = name.split_whitespace().last().unwrap_or("");
     let found = HOMES.iter().find(|h| h.0 == last);
     let h = found.unwrap_or_else(|| &HOMES[(crate::career::hash(name) % HOMES.len() as u64) as usize]);

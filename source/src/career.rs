@@ -257,6 +257,25 @@ pub struct RaceRecord {
     /// Class finishing position of the best-placed teammate in this race (0 = no teammate / unknown).
     #[serde(default)]
     pub mate: u32,
+    /// Everyone's result, for the standings grid (empty in races scored by older versions).
+    #[serde(default)]
+    pub field: Vec<FieldResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct FieldResult {
+    pub name: String,
+    /// Finishing position in the driver's class.
+    pub pos: u32,
+    #[serde(default)]
+    pub ret: bool,
+    /// The game's results don't report disqualifications; kept so the grid can show one.
+    #[serde(default)]
+    pub dsq: bool,
+    #[serde(default)]
+    pub pole: bool,
+    #[serde(default)]
+    pub fl: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -689,7 +708,28 @@ pub fn apply_result(
     let scheduled = if race.laps_count > 0 { race.laps_count } else { max_laps };
     let dnf = max_laps > 0 && scheduled > 0 && laps * 2 < scheduled;
 
+    let mut field = Vec::new();
+    for g in &groups {
+        let order = class_order(save, &race.rows, g);
+        let pole = quali.and_then(|q| class_order(save, &q.rows, g).into_iter().next());
+        let row = |n: &str| race.rows.iter().find(|r| r.name == n);
+        let fastest = order.iter().filter_map(|n| row(n).and_then(|r| r.best_lap_ms).filter(|t| *t > 0).map(|t| (t, n))).min().map(|x| x.1.clone());
+        for (i, name) in order.iter().enumerate() {
+            // same rule as the player's retirement above
+            let done = row(name).map_or(0, |r| r.laps as u64);
+            field.push(FieldResult {
+                name: name.clone(),
+                pos: (i + 1) as u32,
+                ret: max_laps > 0 && scheduled > 0 && done * 2 < scheduled,
+                dsq: false,
+                pole: pole.as_ref() == Some(name),
+                fl: fastest.as_ref() == Some(name),
+            });
+        }
+    }
+
     save.season.races.push(RaceRecord {
+        field,
         event: save.season.done,
         grid,
         finish,
@@ -1398,7 +1438,7 @@ mod tests {
         let d = data();
         let mut s = start("abarth_cup");
         s.version = 1;
-        let mk = |finish, dnf| RaceRecord { event: 0, grid: 1, finish, class_size: 12, dnf, cuts: 0, laps: 0, laps_total: 0, mate: 0 };
+        let mk = |finish, dnf| RaceRecord { event: 0, grid: 1, finish, class_size: 12, dnf, cuts: 0, laps: 0, laps_total: 0, mate: 0, field: Vec::new() };
         s.season.races = vec![mk(1, true), mk(6, true), mk(11, true), mk(3, false)];
         assert!(migrate(&mut s));
         let flags: Vec<bool> = s.season.races.iter().map(|r| r.dnf).collect();
@@ -1739,4 +1779,28 @@ mod tests {
             assert!(roster.iter().all(|e| e.ballast <= 20));
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_scored_race_keeps_everyones_result_for_the_grid() {
+    use crate::results::{Row, SessionSummary};
+    let data = CareerData::from_json(crate::play::DEFAULT_DATA).unwrap();
+    let series = data.series("gr86_cup").unwrap();
+    let group = series.groups[0].name.clone();
+    let roster = generate_roster(series, 2026, "P", &group, 0, &|_: &GroupDef| vec!["car".to_string()], &|_: &str| Vec::new()).unwrap();
+    let mut save: Save = serde_json::from_value(serde_json::json!({
+        "version": 2, "player": "P", "year": 2026, "series": "gr86_cup", "group": group, "rank": 0,
+        "season": { "roster": roster, "done": 0, "points": {}, "races": [] }, "closed": false, "history": [], "hall": Hall::default(), "offers": []
+    })).unwrap();
+    let rows: Vec<Row> = save.season.roster.iter().enumerate().map(|(i, e)| Row {
+        car_idx: i, overall_pos: i + 1, class_pos: i + 1, class: "-".into(), name: e.name.clone(), car: e.car.clone(),
+        best_lap_ms: Some(90_000 + i as u64), laps: if i == 11 { 1 } else { 6 }, cuts: 0,
+    }).collect();
+    let s = |kind| SessionSummary { name: "s".into(), kind, rows: rows.clone(), incomplete: false, laps_count: 6 };
+    apply_result(&mut save, &data, &series.calendar[0].track, Some(&s(2)), &s(3)).unwrap();
+    let field = &save.season.races[0].field;
+    assert_eq!(field.len(), 12);
+    assert!(field[0].pole && field[0].fl && field[0].pos == 1);
+    assert!(field[11].ret && !field[0].ret);
 }
