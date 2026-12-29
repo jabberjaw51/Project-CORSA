@@ -1373,10 +1373,10 @@ mod tests {
     #[test]
     fn choosing_formulas_greys_out_everything_else() {
         let m = map_json(&data(), Some("formula4"), &BTreeSet::new());
-        for id in ["formula3", "formula2", "formula1"] {
+        for id in ["formula3", "formula2", "formula1", "elms", "endurance"] {
             assert_eq!(status_of(&m, id), "reach", "{id}");
         }
-        for id in ["abarth_cup", "indy", "nascar", "stock_copa", "touring_erc", "tcr", "gt3", "elms", "endurance"] {
+        for id in ["abarth_cup", "indy", "nascar", "stock_copa", "touring_erc", "tcr", "gt3"] {
             assert_eq!(status_of(&m, id), "locked", "{id}");
         }
     }

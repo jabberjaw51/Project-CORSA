@@ -318,7 +318,7 @@
     {
      "to": "formula1",
      "kind": "promotion"
-    }
+    }, { "to": "elms", "kind": "crossover", "group": "LMP2" }, { "to": "endurance", "kind": "crossover", "group": "Hypercar" }
    ],
    "rebuild_to": "formula3",
    "short": "F2",

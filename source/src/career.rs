@@ -758,7 +758,7 @@ pub fn apply_result(
 
 // ------------------------------------------------------------------ score
 
-#[derive(Debug, Clone)]
+#[derive(Default, Debug, Clone)]
 pub struct Report {
     pub champ_pos: u32,
     pub class_size: u32,
@@ -916,6 +916,56 @@ fn gt_ladder(data: &CareerData, save: &Save, rep: &Report) -> Result<Option<Vec<
     Ok(Some(offers))
 }
 
+/// Formula 2 goes by championship position: F1, Hypercar, ELMS or another year.
+fn f2_ladder(data: &CareerData, save: &Save, rep: &Report) -> Result<Option<Vec<Offer>>> {
+    if save.series != "formula2" {
+        return Ok(None);
+    }
+    let pos = rep.champ_pos as usize;
+    let f1 = data.series("formula1")?.groups[0].clone();
+    let elms = data.series("elms")?.group("LMP2")?.teams;
+    let f1_offer = |rank: usize, note: &str| mk_offer(data, "Promotion", "formula1", &f1.name, rank.min(f1.teams - 1), note);
+    let seat = |rank: usize| mk_offer(data, "Crossover", "endurance", "Hypercar", rank, "");
+    let offers = match pos {
+        // "Dominating" = winning at least half of the races: that earns a much better F1 seat.
+        1 if rep.wins as usize * 2 >= save.season.races.len() => vec![f1_offer(2, "dominant champion")?, seat(0)?],
+        1 => vec![f1_offer(5, "champion's offer")?, seat(0)?],
+        2 | 3 => vec![seat(pos - 2)?, f1_offer(f1.teams - 5 + pos, "")?],
+        _ => {
+            let group = data.series("formula2")?.group(&save.group)?.clone();
+            let field = group.teams * group.entries;
+            // P4 and just behind get the best ELMS team, the tail of the field the weakest
+            let rank = ((pos.max(4) - 4) * elms / field.saturating_sub(3).max(1)).min(elms - 1);
+            let mut list = vec![mk_offer(data, "Crossover", "elms", "LMP2", rank, "")?];
+            // Another year: the same seat, unless the team's target was badly missed.
+            if pos > rep.expected as usize + group.entries {
+                let worst = group.teams - 1;
+                let weaker = (worst / 2).max(save.rank + 1).min(worst);
+                list.push(mk_offer(data, "Rebuild", "formula2", &save.group, weaker, "your team wants a stronger driver")?);
+            } else {
+                list.push(mk_offer(data, "Renew", "formula2", &save.group, save.rank, "")?);
+            }
+            list
+        }
+    };
+    Ok(Some(offers))
+}
+
+/// An F4 or F3 champion has to move on: the only offer is the next step.
+fn champion_moves_on(data: &CareerData, save: &Save, rep: &Report) -> Result<Option<Vec<Offer>>> {
+    let next = match save.series.as_str() {
+        "formula4" => "formula3",
+        "formula3" => "formula2",
+        _ => return Ok(None),
+    };
+    if !rep.champion {
+        return Ok(None);
+    }
+    let group = data.series(next)?.groups[0].clone();
+    let rank = (team_rank_for_score(rep.score, group.teams) + 1).min(group.teams - 1);
+    Ok(Some(vec![mk_offer(data, "Promotion", next, &group.name, rank, "champion's offer")?]))
+}
+
 pub fn generate_offers(data: &CareerData, save: &Save, rep: &Report) -> Result<Vec<Offer>> {
     let sc = &data.scoring;
     let series = data.series(&save.series)?;
@@ -929,6 +979,12 @@ pub fn generate_offers(data: &CareerData, save: &Save, rep: &Report) -> Result<V
     };
 
     if let Some(offers) = gt_ladder(data, save, rep)? {
+        return Ok(offers);
+    }
+    if let Some(offers) = f2_ladder(data, save, rep)? {
+        return Ok(offers);
+    }
+    if let Some(offers) = champion_moves_on(data, save, rep)? {
         return Ok(offers);
     }
 
@@ -1803,4 +1859,31 @@ fn a_scored_race_keeps_everyones_result_for_the_grid() {
     assert_eq!(field.len(), 12);
     assert!(field[0].pole && field[0].fl && field[0].pos == 1);
     assert!(field[11].ret && !field[0].ret);
+}
+
+#[cfg(test)]
+#[test]
+fn formula_champions_move_on_and_f2_follows_the_championship() {
+    let data = CareerData::from_json(crate::play::DEFAULT_DATA).unwrap();
+    let offers = |series: &str, group: &str, pos: u32, wins: u32| -> Vec<String> {
+        let save: Save = serde_json::from_value(serde_json::json!({
+            "version": 2, "player": "P", "year": 2026, "series": series, "group": group, "rank": 1,
+            "season": { "roster": [], "done": 0, "points": {}, "races": [] },
+            "closed": false, "history": [], "hall": Hall::default(), "offers": []
+        }))
+        .unwrap();
+        let rep: Report = Report { champion: pos == 1, champ_pos: pos, wins, score: 80.0, expected: 4, ..Report::default() };
+        let list = generate_offers(&data, &save, &rep).unwrap();
+        let out: Vec<String> = list.iter().map(|o| format!("{} {}#{}", o.kind, o.series, o.rank + 1)).collect();
+        println!("{series} P{pos} wins={wins}: {}", out.join(" | "));
+        out
+    };
+    assert_eq!(offers("formula4", "F4", 1, 0).len(), 1);
+    assert_eq!(offers("formula3", "F3", 1, 0).len(), 1);
+    for pos in [1, 2, 3, 4, 8, 15, 22] {
+        let list = offers("formula2", "F2", pos, 0);
+        assert_eq!(list.iter().any(|o| o.contains("formula1")), pos <= 3);
+        assert_eq!(list.iter().any(|o| o.contains("elms")), pos > 3);
+        assert_eq!(list.iter().any(|o| o.contains("formula2")), pos > 3);
+    }
 }
