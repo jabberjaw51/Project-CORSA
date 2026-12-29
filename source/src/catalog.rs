@@ -1775,6 +1775,7 @@ pub struct CmRaceGrid {
     pub ai_aggression: Option<f64>,
     pub ai_aggression_min: Option<f64>,
     pub sequential_skins: bool,
+    pub shuffle_candidates: bool,
     pub player_ballast: u32,
     pub player_restrictor: u32,
 }
@@ -1827,6 +1828,7 @@ pub fn parse_cm_race_grid(name: &str, text: &str, installed_cars: &std::collecti
         .and_then(|x| x.as_f64())
         .map(|n| round1(n.clamp(0.0, ai_aggression.unwrap_or(100.0))));
     let sequential_skins = v.get("SequentialSkins").and_then(|x| x.as_bool()).unwrap_or(false);
+    let shuffle_candidates = v.get("ShuffleCandidates").and_then(|x| x.as_bool()).unwrap_or(false);
     let player_ballast = v.get("PlayerBallast").and_then(|x| x.as_u64()).map(|n| (n as u32).min(500)).unwrap_or(0);
     let player_restrictor = v.get("PlayerRestrictor").and_then(|x| x.as_u64()).map(|n| (n as u32).min(100)).unwrap_or(0);
     Some(CmRaceGrid {
@@ -1840,6 +1842,7 @@ pub fn parse_cm_race_grid(name: &str, text: &str, installed_cars: &std::collecti
         ai_aggression,
         ai_aggression_min,
         sequential_skins,
+        shuffle_candidates,
         player_ballast,
         player_restrictor,
     })
