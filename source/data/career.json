@@ -234,7 +234,7 @@
     {
      "name": "F3",
      "teams": 10,
-     "entries": 2, "team_names": ["ART Grand Prix", "Campos Racing", "DAMS Lucas Oil", "Hitech TGR", "MP Motorsport", "Prema Racing", "Rodin Motorsport", "Trident", "Van Amersfoort Racing", "AIX Racing"],
+     "entries": 2, "team_names": ["Campos Racing", "Trident", "MP Motorsport", "ART Grand Prix", "Van Amersfoort Racing", "Rodin Motorsport", "Prema Racing", "Hitech TGR", "DAMS Lucas Oil", "AIX Racing"],
      "cars": [
       "rss_formula_rss_3_v6_2026"
      ]
@@ -283,7 +283,7 @@
     {
      "name": "F2",
      "teams": 11,
-     "entries": 2, "team_names": ["ART Grand Prix", "Campos Racing", "DAMS Lucas Oil", "Hitech TGR", "Invicta Racing", "MP Motorsport", "Prema Racing", "Rodin Motorsport", "Trident", "Van Amersfoort Racing", "AIX Racing"],
+     "entries": 2, "team_names": ["Campos Racing", "Rodin Motorsport", "Invicta Racing", "MP Motorsport", "DAMS Lucas Oil", "ART Grand Prix", "Trident", "Hitech TGR", "Van Amersfoort Racing", "Prema Racing", "AIX Racing"],
      "cars": [
       "rss_formula_rss_2_v6_2024"
      ]

@@ -1826,7 +1826,7 @@ mod tests {
         let data = CareerData::from_json(crate::play::DEFAULT_DATA).unwrap();
         let pool = |g: &GroupDef| g.cars.clone();
         let skins = |_: &str| Vec::new();
-        for (id, first, teams, seats) in [("formula1", "McLaren", 11, 2), ("formula2", "ART Grand Prix", 11, 2), ("formula3", "ART Grand Prix", 10, 2)] {
+        for (id, first, teams, seats) in [("formula1", "McLaren", 11, 2), ("formula2", "Campos Racing", 11, 2), ("formula3", "Campos Racing", 10, 2)] {
             let series = data.series(id).unwrap();
             let roster = generate_roster(series, 2026, "P", &series.groups[0].name, teams - 1, &pool, &skins).unwrap();
             assert_eq!(roster.len(), teams * seats, "{id}");
