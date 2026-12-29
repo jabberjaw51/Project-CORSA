@@ -883,6 +883,10 @@ a,code{color:#ffd23c}
   .qr-opp-row .sub2{font-size:11.5px}
   .qr-ico-btn{padding:4px 10px;font-size:12.5px}
 }
+.sg-views { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 10px; }
+.sg-view { background: transparent; color: #fff; border: 1px solid transparent; padding: 6px; line-height: 0; cursor: pointer; opacity: .45; }
+.sg-view:hover, .sg-view.on { opacity: 1; }
+.sg-view.on { border-color: rgba(255,255,255,.55); }
 table.sg th, table.sg td { text-align: center; padding: 6px 8px; border: 1px solid rgba(255,255,255,.1); white-space: nowrap; }
 table.sg .sg-name { text-align: left; }
 table.sg th { font-size: 16px; }
@@ -1044,6 +1048,9 @@ const I18N = {
     col_skill: "Skill",
     col_pts: "Pts",
     sg_legend: "P = pole position · F = fastest lap",
+    sg_list: "List view",
+    sg_grid: "Grid view",
+    sg_old_note: "Rounds raced in an older version only saved your own result. New races show every driver. For a complete grid from round 1, start a new career.",
     col_year: "Year",
     col_series: "Series",
     col_wins: "Wins",
@@ -1692,6 +1699,9 @@ const I18N = {
     col_skill: "Nível",
     col_pts: "Pts",
     sg_legend: "P = pole position · F = volta mais rápida",
+    sg_list: "Ver em lista",
+    sg_grid: "Ver em grade",
+    sg_old_note: "As etapas disputadas em uma versão antiga salvaram apenas o seu resultado. As novas corridas mostram todos os pilotos. Para ter a tabela completa desde a 1ª etapa, comece uma nova carreira.",
     col_year: "Ano",
     col_series: "Categoria",
     col_wins: "Vitórias",
@@ -2735,7 +2745,29 @@ function calendarScreen(c) {
         <div class="res">${res}</div></div>`;
     }).join("");
 }
+/* Two ways to see the standings; the choice is remembered. */
+let sgView = "list";
+try { sgView = localStorage.getItem("sgView") === "grid" ? "grid" : "list"; } catch (e) {}
 function standingsScreen(c) {
+  const icon = (view, title, path) => `<button class="sg-view ${sgView === view ? "on" : ""}" data-sgview="${view}" title="${esc(title)}" aria-label="${esc(title)}" aria-pressed="${sgView === view}"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.4"><path d="${path}"/></svg></button>`;
+  const bar = `<div class="sg-views">${icon("list", t("sg_list"), "M2 4h12M2 8h12M2 12h12")}${icon("grid", t("sg_grid"), "M2 2h12v12H2zM2 6h12M2 10h12M6 2v12M10 2v12")}</div>`;
+  return bar + (sgView === "list" ? standingsList(c) : standingsGrid(c));
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("[data-sgview]");
+  if (!b) return;
+  sgView = b.dataset.sgview;
+  try { localStorage.setItem("sgView", sgView); } catch (x) {}
+  render();
+});
+function standingsList(c) {
+  return `<div class="grid" style="grid-template-columns:${c.standings.length > 1 ? "1fr 1fr" : "1fr"}">` +
+    c.standings.map((g) => `<div class="card"><h3>${esc(g.group)} · ${c.year}</h3>
+      <table><thead><tr><th>${esc(t("col_pos"))}</th><th>${esc(t("col_driver"))}</th><th>${esc(t("col_team"))}</th><th class="num">${esc(t("col_pts"))}</th></tr></thead><tbody>
+      ${g.rows.map((r) => `<tr class="${r.me ? "me" : ""}"><td class="pos">${r.pos}</td><td>${esc(r.name)}</td><td class="dim">${esc(r.team)}</td><td class="num">${r.points}</td></tr>`).join("")}
+      </tbody></table></div>`).join("") + `</div>`;
+}
+function standingsGrid(c) {
   const flag = (n) => n ? `<img class="sg-flag" src="${flagUrl(n)}" onerror="this.remove()">` : "";
   const code = (ev) => ev.track.replace(/^(ks|rt)_/, "").slice(0, 3).toUpperCase();
   const cell = (r) => {
@@ -2744,7 +2776,10 @@ function standingsScreen(c) {
     const text = r.dsq ? "DSQ" : r.ret ? "Ret" : r.pos;
     return `<td class="${kind}">${text}<sup>${r.pole ? "P" : ""}${r.fl ? "F" : ""}</sup></td>`;
   };
-  return c.standings.map((g) => `<div class="card" style="margin-bottom:18px"><h3>${esc(g.group)} · ${c.year}</h3>
+  // A rival with no result for a finished round means it was raced in an older version.
+  const gaps = c.standings.some((g) => g.rows.some((r) => !r.me && c.calendar.some((ev, i) => ev.status === "done" && !r.rounds[i])));
+  const note = gaps ? `<div class="card sub" style="margin-bottom:12px">${esc(t("sg_old_note"))}</div>` : "";
+  return note + c.standings.map((g) => `<div class="card" style="margin-bottom:18px"><h3>${esc(g.group)} · ${c.year}</h3>
     <div style="overflow-x:auto"><table class="sg"><thead><tr><th>${esc(t("col_pos"))}</th><th class="sg-name">${esc(t("col_driver"))}</th>
     ${c.calendar.map((ev) => `<th title="${esc(ev.name)}">${esc(code(ev))}<br>${flag(ev.country)}</th>`).join("")}<th>${esc(t("col_pts"))}</th></tr></thead><tbody>
     ${g.rows.map((r) => `<tr class="${r.me ? "me" : ""}"><td class="pos">${r.pos}</td><td class="sg-name">${flag(r.country)} ${esc(r.name)}<div class="sub">${esc(r.team)}</div></td>${r.rounds.map(cell).join("")}<td><b>${r.points}</b></td></tr>`).join("")}
