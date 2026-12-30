@@ -680,7 +680,7 @@ a,code{color:#ffd23c}
 .gt-meta-box b{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;line-height:1.15;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gt-meta-box b .gt-meta-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gt-meta-flag{height:13px;width:auto;max-width:21px;object-fit:contain;border:1px solid rgba(255,255,255,.22);flex:none}
-.gt-meta-box span{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
+.gt-meta-box > span{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
 .tb-brands{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px;max-height:46vh;overflow-y:auto;padding:4px 2px;margin-top:10px}
 .tb-brand{position:relative;background:#121212;border:1px solid rgba(255,255,255,.22);color:#fff;padding:10px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;cursor:pointer}
 .tb-brand:hover{border-color:#ffd23c;background:rgba(255,210,60,.1)}
@@ -738,6 +738,8 @@ a,code{color:#ffd23c}
 .gt-spec b{display:block;font-size:17px;font-weight:600;line-height:1.15}
 .gt-spec span{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
 .gt-skins-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.gt-skins-row.rows2{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,auto);grid-auto-columns:86px;justify-content:start;gap:6px}
+.gt-skins-row.rows2 .gt-skin{width:100%}
 .gt-skin{position:relative;flex:none;width:86px;border:2px solid rgba(255,255,255,.22);background:#0c0c0c;padding:0;overflow:hidden;cursor:pointer;text-align:left}
 .gt-skin:hover{border-color:#ffd23c}
 .gt-skin.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
@@ -782,6 +784,9 @@ a,code{color:#ffd23c}
 .gt-show.rows2 .gt-spec b{font-size:16px}
 .gt-show.rows2 .gt-skin{width:80px}
 .gt-show.rows2 .gt-skin img{height:40px}
+.gt-show.rows2 .gt-skins-row.rows2{grid-auto-columns:78px;gap:5px}
+.gt-show.rows2 .gt-skins-row.rows2 .gt-skin{width:100%}
+.gt-show.rows2 .gt-skins-row.rows2 .gt-skin img{height:34px}
 .gt-show.rows2 .gt-meta-box{padding:4px 9px}
 .gt-show.rows2 .gt-actions .btn{padding:7px 18px;font-size:11px}
 .gt-show.rows2 .gt-fav{padding:5px 10px;font-size:11px}
@@ -814,26 +819,30 @@ a,code{color:#ffd23c}
 }
 @media (min-width: 1600px) and (min-height: 860px) {
   .gt-visual img#gt-main-img{max-height:580px}
-  .gt-info,.gt-show.rows2 .gt-info{padding:20px 24px;gap:14px}
+  .gt-info,.gt-show.rows2 .gt-info{padding:16px 22px;gap:11px}
   .gt-info .round{font-size:13px;letter-spacing:.16em}
-  .gt-info h1,.gt-show.rows2 .gt-info h1{font-size:30px;line-height:1.15}
+  .gt-info h1,.gt-show.rows2 .gt-info h1{font-size:28px;line-height:1.15}
   .gt-star-btn{font-size:23px}
   .gt-specs{gap:12px}
-  .gt-spec,.gt-show.rows2 .gt-spec{padding:12px 14px}
-  .gt-spec b,.gt-show.rows2 .gt-spec b{font-size:24px}
+  .gt-spec,.gt-show.rows2 .gt-spec{padding:10px 14px}
+  .gt-spec b,.gt-show.rows2 .gt-spec b{font-size:23px}
   .gt-spec span{font-size:11px}
   .gt-skin-head .sub{font-size:12px}
   .gt-pin-btn{padding:4px 11px;font-size:11px}
-  .gt-skins-row{gap:9px;padding-bottom:6px}
+  .gt-skins-row{gap:8px;padding-bottom:6px}
+  .gt-skins-row.rows2,.gt-show.rows2 .gt-skins-row.rows2{grid-auto-columns:112px;gap:8px}
   .gt-skin,.gt-show.rows2 .gt-skin{width:118px}
+  .gt-skins-row.rows2 .gt-skin,.gt-show.rows2 .gt-skins-row.rows2 .gt-skin{width:100%}
   .gt-skin img,.gt-show.rows2 .gt-skin img{height:66px}
-  .gt-skin span{font-size:11px;padding:4px 6px}
+  .gt-skins-row.rows2 .gt-skin img{height:56px}
+  .gt-show.rows2 .gt-skins-row.rows2 .gt-skin img{height:48px}
+  .gt-skin span{font-size:11px;padding:3px 6px}
   .gt-meta-row{grid-template-columns:104px minmax(145px,.85fr) minmax(0,1fr);gap:12px}
-  .gt-meta-box,.gt-show.rows2 .gt-meta-box{padding:10px 14px}
-  .gt-meta-box b{font-size:17px}
+  .gt-meta-box,.gt-show.rows2 .gt-meta-box{padding:8px 14px}
+  .gt-meta-box b{font-size:16.5px}
   .gt-meta-flag{height:16px;max-width:26px}
-  .gt-meta-box span{font-size:10.5px}
-  .gt-actions{gap:10px;padding-top:8px}
+  .gt-meta-box > span{font-size:10.5px}
+  .gt-actions{gap:10px;padding-top:6px}
   .gt-actions .btn,.gt-show.rows2 .gt-actions .btn{padding:12px 28px;font-size:13.5px;letter-spacing:.14em}
   .gt-fav,.gt-show.rows2 .gt-fav{padding:10px 16px;font-size:13px}
 }
@@ -5430,7 +5439,7 @@ function garageScreen() {
             <div class="sub" style="text-transform:uppercase;letter-spacing:.12em">${esc(t("garage_skins_h", { n: skins.length }))}</div>
             ${skins.length > 1 ? `<button type="button" class="gt-pin-btn ${isPinnedCur ? "on" : ""}" id="gt-pin-skin">${esc(isPinnedCur ? t("skin_is_cover") : t("skin_set_cover"))}</button>` : ""}
           </div>
-          <div class="gt-skins-row" id="gt-skins-row">${skins.map((sk) => `
+          <div class="gt-skins-row ${skins.length > 6 ? "rows2" : ""}" id="gt-skins-row">${skins.map((sk) => `
             <button class="gt-skin ${sk.id === curSkin.id ? "on" : ""}" data-gtskin="${esc(sk.id)}" data-ctx-car="${esc(sel.id)}" data-ctx-skin="${esc(sk.id)}" title="${esc(sk.name)}" draggable="false">
               ${pinnedSkin === sk.id ? `<span class="capabadge">${esc(t("skin_cover_badge"))}</span>` : ""}
               <img src="${carImg(sel.id, sk.id)}" loading="lazy" draggable="false" ${hide}>
