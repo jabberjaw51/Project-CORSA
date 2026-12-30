@@ -15,7 +15,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 /// Keep this synchronized with the GitHub Release tag whenever publishing a new build.
-pub const APP_VERSION: &str = "0.790";
+pub const APP_VERSION: &str = "0.795";
 pub const GITHUB_REPO: &str = "jabberjaw51/Project-CORSA";
 pub const RELEASES_PAGE_URL: &str = "https://github.com/jabberjaw51/Project-CORSA/releases";
 const LATEST_RELEASE_API: &str = "https://api.github.com/repos/jabberjaw51/Project-CORSA/releases/latest";
