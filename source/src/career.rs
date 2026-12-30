@@ -631,6 +631,14 @@ pub fn same_track(in_file: &str, track: &str) -> bool {
         || in_file.strip_prefix(track).map(|rest| rest.starts_with('-')).unwrap_or(false)
 }
 
+/// Qualifying order by lap time, only counting drivers who actually set one. Skipping
+/// qualifying leaves no times, and the game's car order (player first) is not a result.
+fn timed_order(save: &Save, rows: &[crate::results::Row], group: &str) -> Vec<String> {
+    let mut timed: Vec<_> = rows.iter().filter(|r| r.best_lap_ms.is_some()).cloned().collect();
+    timed.sort_by_key(|r| r.best_lap_ms);
+    class_order(save, &timed, group)
+}
+
 pub fn apply_result(
     save: &mut Save,
     data: &CareerData,
@@ -683,12 +691,12 @@ pub fn apply_result(
         bail!("player '{}' is not classified in the race result", player.name);
     }
 
-    let grid = match quali {
-        Some(q) => {
-            let order = class_order(save, &q.rows, &player.group);
-            order.iter().position(|n| *n == player.name).map(|i| (i + 1) as u32).unwrap_or(finish)
+    // 0 = no qualifying result (skipped): never a pole, and left out of the grid average.
+    let grid = match quali.map(|q| timed_order(save, &q.rows, &player.group)) {
+        Some(order) if !order.is_empty() => {
+            order.iter().position(|n| *n == player.name).unwrap_or(order.len()) as u32 + 1
         }
-        None => finish,
+        _ => 0,
     };
     // Best finish among the player's teammates in the same class (0 when the team has one car).
     let mate = save
@@ -711,7 +719,7 @@ pub fn apply_result(
     let mut field = Vec::new();
     for g in &groups {
         let order = class_order(save, &race.rows, g);
-        let pole = quali.and_then(|q| class_order(save, &q.rows, g).into_iter().next());
+        let pole = quali.and_then(|q| timed_order(save, &q.rows, g).into_iter().next());
         let row = |n: &str| race.rows.iter().find(|r| r.name == n);
         let fastest = order.iter().filter_map(|n| row(n).and_then(|r| r.best_lap_ms).filter(|t| *t > 0).map(|t| (t, n))).min().map(|x| x.1.clone());
         for (i, name) in order.iter().enumerate() {
@@ -809,7 +817,9 @@ pub fn evaluate(save: &Save, data: &CareerData) -> Result<Report> {
     let exp = player.expected as f64;
     // A DNF counts as a last-place finish.
     let avg_finish = races.iter().map(|r| if r.dnf { nf } else { r.finish as f64 }).sum::<f64>() / k;
-    let avg_grid = races.iter().map(|r| r.grid as f64).sum::<f64>() / k;
+    let grids: Vec<f64> = races.iter().filter(|r| r.grid > 0).map(|r| r.grid as f64).collect();
+    // never qualified all season: judge the grid as the same as the finishes
+    let avg_grid = if grids.is_empty() { avg_finish } else { grids.iter().sum::<f64>() / grids.len() as f64 };
     let cuts_per_race = races.iter().map(|r| r.cuts as f64).sum::<f64>() / k;
     let wins = races.iter().filter(|r| r.finish == 1 && !r.dnf).count() as u32;
     let podiums = races.iter().filter(|r| r.finish <= 3 && !r.dnf).count() as u32;
@@ -1886,4 +1896,28 @@ fn formula_champions_move_on_and_f2_follows_the_championship() {
         assert_eq!(list.iter().any(|o| o.contains("elms")), pos > 3);
         assert_eq!(list.iter().any(|o| o.contains("formula2")), pos > 3);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn skipping_qualifying_gives_nobody_pole() {
+    use crate::results::{Row, SessionSummary};
+    let data = CareerData::from_json(crate::play::DEFAULT_DATA).unwrap();
+    let series = data.series("gr86_cup").unwrap();
+    let group = series.groups[0].name.clone();
+    let roster = generate_roster(series, 2026, "P", &group, 0, &|_: &GroupDef| vec!["car".to_string()], &|_: &str| Vec::new()).unwrap();
+    let mut save: Save = serde_json::from_value(serde_json::json!({
+        "version": 2, "player": "P", "year": 2026, "series": "gr86_cup", "group": group, "rank": 0,
+        "season": { "roster": roster, "done": 0, "points": {}, "races": [] }, "closed": false, "history": [], "hall": Hall::default(), "offers": []
+    })).unwrap();
+    let mut order = save.season.roster.clone();
+    order.sort_by_key(|e| !e.player); // the game lists the player first
+    let rows: Vec<Row> = order.iter().enumerate().map(|(i, e)| Row {
+        car_idx: i, overall_pos: i + 1, class_pos: i + 1, class: "-".into(), name: e.name.clone(), car: e.car.clone(),
+        best_lap_ms: None, laps: 6, cuts: 0,
+    }).collect();
+    let s = |kind| SessionSummary { name: "s".into(), kind, rows: rows.clone(), incomplete: false, laps_count: 6 };
+    let out = apply_result(&mut save, &data, &series.calendar[0].track, Some(&s(2)), &s(3)).unwrap();
+    assert_eq!((out.grid, out.finish), (0, 1));
+    assert!(save.season.races[0].field.iter().all(|f| !f.pole));
 }

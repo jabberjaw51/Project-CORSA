@@ -71,7 +71,10 @@ pub fn summarize(v: &Value, class_of: &dyn Fn(&str) -> String) -> Vec<SessionSum
                     b.get("car").and_then(|x| x.as_u64()),
                     b.get("time").and_then(|x| x.as_u64()),
                 ) {
-                    best.insert(c as usize, t);
+                    // 0 or an absurd value is the game's way of saying "no time"
+                    if t > 0 && t < 3_600_000 {
+                        best.insert(c as usize, t);
+                    }
                 }
             }
         }
