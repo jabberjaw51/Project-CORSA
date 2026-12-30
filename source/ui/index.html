@@ -737,8 +737,8 @@ a,code{color:#ffd23c}
 .gt-spec{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.03);padding:6px 10px}
 .gt-spec b{display:block;font-size:17px;font-weight:600;line-height:1.15}
 .gt-spec span{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
-.gt-skins-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
-.gt-skins-row.rows2{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,auto);grid-auto-columns:86px;justify-content:start;gap:6px}
+.gt-skins-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;--skin-w:86px}
+.gt-skins-row.rows2{display:grid;grid-auto-flow:row;grid-template-columns:repeat(var(--skin-cols,6),var(--skin-w,86px));justify-content:start;gap:6px}
 .gt-skins-row.rows2 .gt-skin{width:100%}
 .gt-skin{position:relative;flex:none;width:86px;border:2px solid rgba(255,255,255,.22);background:#0c0c0c;padding:0;overflow:hidden;cursor:pointer;text-align:left}
 .gt-skin:hover{border-color:#ffd23c}
@@ -776,20 +776,23 @@ a,code{color:#ffd23c}
 .gt-card .favmark{position:absolute;top:5px;right:7px;color:#ffd23c;font-size:13px;text-shadow:0 1px 4px #000}
 
 /* 2-row compact strip mode */
-.gt-show.rows2 .gt-stage{padding:10px 28px 8px;gap:18px}
+.gt-show.rows2 .gt-stage{padding:8px 24px 6px;gap:16px}
 .gt-show.rows2 .gt-visual{min-height:220px}
-.gt-show.rows2 .gt-info{padding:10px 14px;gap:6px}
-.gt-show.rows2 .gt-info h1{font-size:20px}
-.gt-show.rows2 .gt-spec{padding:4px 9px}
-.gt-show.rows2 .gt-spec b{font-size:16px}
+.gt-show.rows2 .gt-info{padding:8px 12px;gap:5px}
+.gt-show.rows2 .gt-info h1{font-size:18.5px}
+.gt-show.rows2 .gt-spec{padding:3px 8px}
+.gt-show.rows2 .gt-spec b{font-size:15px}
 .gt-show.rows2 .gt-skin{width:80px}
 .gt-show.rows2 .gt-skin img{height:40px}
-.gt-show.rows2 .gt-skins-row.rows2{grid-auto-columns:78px;gap:5px}
+.gt-show.rows2 .gt-skins-row{--skin-w:78px;gap:5px}
+.gt-show.rows2 .gt-skins-row.rows2{gap:5px}
 .gt-show.rows2 .gt-skins-row.rows2 .gt-skin{width:100%}
-.gt-show.rows2 .gt-skins-row.rows2 .gt-skin img{height:34px}
-.gt-show.rows2 .gt-meta-box{padding:4px 9px}
-.gt-show.rows2 .gt-actions .btn{padding:7px 18px;font-size:11px}
-.gt-show.rows2 .gt-fav{padding:5px 10px;font-size:11px}
+.gt-show.rows2 .gt-skins-row.rows2 .gt-skin img{height:32px}
+.gt-show.rows2 .gt-meta-box{padding:3px 8px}
+.gt-show.rows2 .gt-meta-box b{font-size:12.5px}
+.gt-show.rows2 .gt-actions{padding-top:2px}
+.gt-show.rows2 .gt-actions .btn{padding:6px 16px;font-size:11px}
+.gt-show.rows2 .gt-fav{padding:5px 9px;font-size:11px}
 .gt-strip-wrap.rows2{padding:8px 16px 10px}
 .gt-strip-wrap.rows2 .gt-strip-track{height:208px}
 .gt-strip-wrap.rows2 .gt-arrow{height:166px}
@@ -817,7 +820,7 @@ a,code{color:#ffd23c}
   .gt-stage,.gt-show.rows2 .gt-stage{max-width:none;grid-template-columns:minmax(0,1.52fr) minmax(440px,1fr);padding:14px 24px 12px;gap:22px}
   .gt-brands,.gt-pins,.gt-map-countries,.gt-sr-head,.gt-sr-grid{max-width:none}
 }
-@media (min-width: 1600px) and (min-height: 860px) {
+@media (min-width: 1600px) and (min-height: 940px) {
   .gt-visual img#gt-main-img{max-height:580px}
   .gt-info,.gt-show.rows2 .gt-info{padding:16px 22px;gap:11px}
   .gt-info .round{font-size:13px;letter-spacing:.16em}
@@ -829,13 +832,13 @@ a,code{color:#ffd23c}
   .gt-spec span{font-size:11px}
   .gt-skin-head .sub{font-size:12px}
   .gt-pin-btn{padding:4px 11px;font-size:11px}
-  .gt-skins-row{gap:8px;padding-bottom:6px}
-  .gt-skins-row.rows2,.gt-show.rows2 .gt-skins-row.rows2{grid-auto-columns:112px;gap:8px}
-  .gt-skin,.gt-show.rows2 .gt-skin{width:118px}
+  .gt-skins-row,.gt-show.rows2 .gt-skins-row{--skin-w:106px;gap:8px;padding-bottom:6px}
+  .gt-skins-row.rows2,.gt-show.rows2 .gt-skins-row.rows2{gap:8px}
+  .gt-skin,.gt-show.rows2 .gt-skin{width:106px}
   .gt-skins-row.rows2 .gt-skin,.gt-show.rows2 .gt-skins-row.rows2 .gt-skin{width:100%}
-  .gt-skin img,.gt-show.rows2 .gt-skin img{height:66px}
-  .gt-skins-row.rows2 .gt-skin img{height:56px}
-  .gt-show.rows2 .gt-skins-row.rows2 .gt-skin img{height:48px}
+  .gt-skin img,.gt-show.rows2 .gt-skin img{height:60px}
+  .gt-skins-row.rows2 .gt-skin img{height:52px}
+  .gt-show.rows2 .gt-skins-row.rows2 .gt-skin img{height:46px}
   .gt-skin span{font-size:11px;padding:3px 6px}
   .gt-meta-row{grid-template-columns:104px minmax(145px,.85fr) minmax(0,1fr);gap:12px}
   .gt-meta-box,.gt-show.rows2 .gt-meta-box{padding:8px 14px}
@@ -843,8 +846,8 @@ a,code{color:#ffd23c}
   .gt-meta-flag{height:16px;max-width:26px}
   .gt-meta-box > span{font-size:10.5px}
   .gt-actions{gap:10px;padding-top:6px}
-  .gt-actions .btn,.gt-show.rows2 .gt-actions .btn{padding:12px 28px;font-size:13.5px;letter-spacing:.14em}
-  .gt-fav,.gt-show.rows2 .gt-fav{padding:10px 16px;font-size:13px}
+  .gt-actions .btn,.gt-show.rows2 .gt-actions .btn{padding:11px 26px;font-size:13px;letter-spacing:.14em}
+  .gt-fav,.gt-show.rows2 .gt-fav{padding:9px 15px;font-size:12.5px}
 }
 
 /* ---- Quick Race screen (CM-inspired dense 3-column dashboard) ---- */
@@ -5716,8 +5719,27 @@ function wireGarage() {
       openQuickRace();
     };
   }
+  if (G._layoutRo) { try { G._layoutRo.disconnect(); } catch (_) {} G._layoutRo = null; }
   const skinsRow = $("#gt-skins-row");
+  const layoutSkinsRow = () => {
+    if (!skinsRow) return;
+    const cnt = skinsRow.children.length;
+    const cs = getComputedStyle(skinsRow);
+    const skinW = parseFloat(cs.getPropertyValue("--skin-w")) || 86;
+    const gap = parseFloat(cs.columnGap || cs.gap) || 6;
+    const rowW = skinsRow.clientWidth || 360;
+    const visCols = Math.max(1, Math.floor((rowW + gap) / (skinW + gap)));
+    if (cnt > visCols) {
+      const cols = Math.max(visCols, Math.ceil(cnt / 2));
+      skinsRow.classList.add("rows2");
+      skinsRow.style.setProperty("--skin-cols", String(cols));
+    } else {
+      skinsRow.classList.remove("rows2");
+      skinsRow.style.removeProperty("--skin-cols");
+    }
+  };
   if (skinsRow) {
+    layoutSkinsRow();
     if (G.skinsScrollCarId === G.carId) {
       skinsRow.scrollLeft = G.skinsScrollLeft || 0;
     } else {
@@ -5744,50 +5766,83 @@ function wireGarage() {
     const CARD_GAP = rows === 2 ? 8 : 10;
     const CARD_STEP = CARD_W + CARD_GAP;
     const ROW_STEP = 104;
-    const totalCols = rows === 2 ? Math.ceil(list.length / 2) : list.length;
-    let lastStart = -1, lastEnd = -1;
+    let rowCols = list.length;
+    let totalCols = list.length;
+    let lastStartCol = -1, lastEndCol = -1, lastRowCols = -1;
+
+    const computeStripCols = () => {
+      const viewW = strip.clientWidth || window.innerWidth || 1200;
+      const visCols = Math.max(1, Math.floor((viewW + CARD_GAP) / CARD_STEP));
+      if (rows === 2) {
+        rowCols = Math.max(visCols, Math.ceil(list.length / 2));
+        totalCols = Math.min(list.length, rowCols);
+      } else {
+        rowCols = list.length;
+        totalCols = list.length;
+      }
+      track.style.width = `${Math.max(CARD_W, totalCols * CARD_STEP - CARD_GAP)}px`;
+      return viewW;
+    };
+
+    const cardHtml = (c, col, row) => {
+      const cr = ratings[c.id] || 0;
+      const hbadge = G.mode === "hidden" ? (c.is_traffic ? t("garage_traffic_badge") : t("garage_hidden_badge")) : "";
+      const coverSk = primarySkinOf(c);
+      return `<button class="gt-card ${c.id === G.carId ? "on" : ""}" style="left:${col * CARD_STEP}px;top:${2 + row * ROW_STEP}px" data-gtcar="${esc(c.id)}" data-ctx-car="${esc(c.id)}" data-ctx-skin="${esc(coverSk)}" draggable="false">
+        ${cr ? `<span class="ratemark">${cr}★</span>` : ""}
+        ${favs.has(c.id) ? '<span class="favmark">★</span>' : ""}
+        ${hbadge ? `<span class="hidmark">${esc(hbadge)}</span>` : ""}
+        <img src="${carImg(c.id, coverSk)}" loading="lazy" draggable="false" ${hide}>
+        <div class="meta"><b>${esc(c.name)}</b><span>${esc(c.brand || "")}${c.bhp ? " · " + Math.round(c.bhp) + " cv" : ""}</span></div>
+      </button>`;
+    };
 
     const renderStripWindow = (force) => {
-      const viewW = strip.clientWidth || window.innerWidth || 1200;
+      const viewW = computeStripCols();
       const left = strip.scrollLeft;
       const startCol = Math.max(0, Math.floor(left / CARD_STEP) - 6);
       const endCol = Math.min(totalCols, Math.ceil((left + viewW) / CARD_STEP) + 6);
-      const start = startCol * rows;
-      const end = Math.min(list.length, endCol * rows);
-      if (!force && start === lastStart && end === lastEnd) return;
-      lastStart = start;
-      lastEnd = end;
+      if (!force && startCol === lastStartCol && endCol === lastEndCol && rowCols === lastRowCols) return;
+      lastStartCol = startCol;
+      lastEndCol = endCol;
+      lastRowCols = rowCols;
       let html = "";
-      for (let i = start; i < end; i++) {
-        const c = list[i];
-        const col = rows === 2 ? Math.floor(i / 2) : i;
-        const row = rows === 2 ? (i % 2) : 0;
-        const cr = ratings[c.id] || 0;
-        const hbadge = G.mode === "hidden" ? (c.is_traffic ? t("garage_traffic_badge") : t("garage_hidden_badge")) : "";
-        const coverSk = primarySkinOf(c);
-        html += `<button class="gt-card ${c.id === G.carId ? "on" : ""}" style="left:${col * CARD_STEP}px;top:${2 + row * ROW_STEP}px" data-gtcar="${esc(c.id)}" data-ctx-car="${esc(c.id)}" data-ctx-skin="${esc(coverSk)}" draggable="false">
-          ${cr ? `<span class="ratemark">${cr}★</span>` : ""}
-          ${favs.has(c.id) ? '<span class="favmark">★</span>' : ""}
-          ${hbadge ? `<span class="hidmark">${esc(hbadge)}</span>` : ""}
-          <img src="${carImg(c.id, coverSk)}" loading="lazy" draggable="false" ${hide}>
-          <div class="meta"><b>${esc(c.name)}</b><span>${esc(c.brand || "")}${c.bhp ? " · " + Math.round(c.bhp) + " cv" : ""}</span></div>
-        </button>`;
+      if (rows === 2) {
+        for (let col = startCol; col < endCol; col++) {
+          if (col < list.length) html += cardHtml(list[col], col, 0);
+          const idx2 = rowCols + col;
+          if (idx2 < list.length) html += cardHtml(list[idx2], col, 1);
+        }
+      } else {
+        for (let col = startCol; col < endCol; col++) {
+          if (col < list.length) html += cardHtml(list[col], col, 0);
+        }
       }
       track.innerHTML = html;
     };
 
+    const initViewW = computeStripCols();
     if (G.stripAutoScroll) {
       const idx = Math.max(0, list.findIndex((c) => c.id === G.carId));
-      const col = rows === 2 ? Math.floor(idx / 2) : idx;
-      const viewW = strip.clientWidth || window.innerWidth || 1200;
-      const maxLeft = Math.max(0, totalCols * CARD_STEP - CARD_GAP - viewW);
-      strip.scrollLeft = Math.max(0, Math.min(maxLeft, col * CARD_STEP - (viewW - CARD_W) / 2));
+      const col = rows === 2 ? (idx < rowCols ? idx : idx - rowCols) : idx;
+      const maxLeft = Math.max(0, totalCols * CARD_STEP - CARD_GAP - initViewW);
+      strip.scrollLeft = Math.max(0, Math.min(maxLeft, col * CARD_STEP - (initViewW - CARD_W) / 2));
       G.stripScrollLeft = strip.scrollLeft;
       G.stripAutoScroll = false;
     } else {
       strip.scrollLeft = G.stripScrollLeft || 0;
     }
     renderStripWindow(true);
+
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => {
+        layoutSkinsRow();
+        renderStripWindow(false);
+      });
+      ro.observe(strip);
+      if (skinsRow) ro.observe(skinsRow);
+      G._layoutRo = ro;
+    }
 
     strip.addEventListener("click", async (e) => {
       const b = e.target.closest && e.target.closest("[data-gtcar]");
