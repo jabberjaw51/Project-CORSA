@@ -675,9 +675,11 @@ a,code{color:#ffd23c}
 .gt-bb-sep{width:1px;height:22px;background:rgba(255,255,255,.22);flex:none}
 .gt-bb-flag{height:22px;width:auto;max-width:36px;object-fit:contain;border:1px solid rgba(255,255,255,.22);flex:none}
 .gt-bb-country{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#cfd4dc}
-.gt-meta-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;margin:0}
+.gt-meta-row{display:grid;grid-template-columns:78px minmax(112px,.85fr) minmax(0,1fr);gap:8px;margin:0}
 .gt-meta-box{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.03);padding:5px 10px;min-width:0}
-.gt-meta-box b{display:block;font-size:13.5px;font-weight:600;line-height:1.15;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gt-meta-box b{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;line-height:1.15;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gt-meta-box b .gt-meta-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gt-meta-flag{height:13px;width:auto;max-width:21px;object-fit:contain;border:1px solid rgba(255,255,255,.22);flex:none}
 .gt-meta-box span{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
 .tb-brands{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px;max-height:46vh;overflow-y:auto;padding:4px 2px;margin-top:10px}
 .tb-brand{position:relative;background:#121212;border:1px solid rgba(255,255,255,.22);color:#fff;padding:10px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;cursor:pointer}
@@ -826,9 +828,10 @@ a,code{color:#ffd23c}
   .gt-skin,.gt-show.rows2 .gt-skin{width:118px}
   .gt-skin img,.gt-show.rows2 .gt-skin img{height:66px}
   .gt-skin span{font-size:11px;padding:4px 6px}
-  .gt-meta-row{grid-template-columns:128px minmax(0,1fr);gap:12px}
+  .gt-meta-row{grid-template-columns:104px minmax(145px,.85fr) minmax(0,1fr);gap:12px}
   .gt-meta-box,.gt-show.rows2 .gt-meta-box{padding:10px 14px}
   .gt-meta-box b{font-size:17px}
+  .gt-meta-flag{height:16px;max-width:26px}
   .gt-meta-box span{font-size:10.5px}
   .gt-actions{gap:10px;padding-top:8px}
   .gt-actions .btn,.gt-show.rows2 .gt-actions .btn{padding:12px 28px;font-size:13.5px;letter-spacing:.14em}
@@ -1606,6 +1609,7 @@ const I18N = {
     set_adv_career_h: "Career Management",
     set_adv_career_sub: "Reset your current career save (a backup is kept as career_save.json.old).",
     garage_year: "Year",
+    garage_country: "Country",
     garage_author: "Author",
     garage_transfer_brand: "Transfer brand",
     transfer_title: "Transfer car to another brand",
@@ -2269,6 +2273,7 @@ const I18N = {
     set_adv_career_h: "Gerenciamento da Carreira",
     set_adv_career_sub: "Reinicia o save atual da carreira (um backup é mantido em career_save.json.old).",
     garage_year: "Ano",
+    garage_country: "País",
     garage_author: "Autor",
     garage_transfer_brand: "Transferir de marca",
     transfer_title: "Transferir carro para outra marca",
@@ -5434,7 +5439,23 @@ function garageScreen() {
         </div>
         <div class="gt-meta-row">
           <div class="gt-meta-box"><b>${sel.year ? esc(sel.year) : "–"}</b><span>${esc(t("garage_year"))}</span></div>
-          <div class="gt-meta-box" title="${esc(sel.author || "")}"><b>${sel.author ? esc(sel.author) : "–"}</b><span>${esc(t("garage_author"))}</span></div>
+          ${(() => {
+            let ct = (sel.country || "").trim();
+            if (isUnknownBrandCountry(ct) && sel.brand) {
+              const cc = new Map();
+              for (const c of garageVisibleCars()) {
+                if ((c.brand || "") !== sel.brand) continue;
+                const x = (c.country || "").trim();
+                if (!isUnknownBrandCountry(x)) cc.set(x, (cc.get(x) || 0) + 1);
+              }
+              let best = 0;
+              for (const [k, v] of cc.entries()) { if (v > best) { best = v; ct = k; } }
+            }
+            const known = !isUnknownBrandCountry(ct);
+            const label = known ? translateCountry(ct) : "–";
+            return `<div class="gt-meta-box" title="${esc(known ? label : "")}"><b>${known ? `<img class="gt-meta-flag" src="${flagUrl(ct)}" onerror="this.remove()">` : ""}<span class="gt-meta-txt">${esc(label)}</span></b><span>${esc(t("garage_country"))}</span></div>`;
+          })()}
+          <div class="gt-meta-box" title="${esc(sel.author || "")}"><b><span class="gt-meta-txt">${sel.author ? esc(sel.author) : "–"}</span></b><span>${esc(t("garage_author"))}</span></div>
         </div>
         <div class="gt-actions">
           <button class="btn" id="gt-race-this">${esc(G.pickMode ? t("garage_select_for_qr") : t("garage_race_this"))}</button>
