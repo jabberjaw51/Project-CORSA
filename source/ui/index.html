@@ -5064,7 +5064,8 @@ void main() {
     const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
     lastTs = ts;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Render with 1.5x supersampling floor on 1080p displays (clamped to 2x) for razor-smooth car edges
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
     const wr = wrapEl.getBoundingClientRect();
     const cw = Math.max(2, Math.round(wr.width * dpr));
     const ch = Math.max(2, Math.round(wr.height * dpr));
@@ -6656,17 +6657,18 @@ async function toggleShowroom3D(enabled) {
 const SHOWROOM = (() => {
   let canvas = null, gl = null, extS3tc = null, extBptc = null, extAniso = null, maxAniso = 1;
   let useFloatHdr = false;
-  let progCar = null, progFloor = null, progShadow = null, progBg = null, progBloom = null, progBlur = null, progPost = null;
+  let progCar = null, progFloor = null, progShadow = null, progBg = null, progBloom = null, progBlur = null, progPost = null, progFxaa = null;
   let floorVao = null, floorBuf = null, emptyVao = null;
   let whiteTex = null;
   // Shadow map (2048x2048 soft PCF, rendered once per car / lighting preset)
   const SHADOW_SIZE = 2048;
   let shadowFbo = null, shadowTex = null, shadowDirty = true;
   let lightVP = new Float32Array(16);
-  // Offscreen HDR MSAA + resolve + half-res bloom ping-pong FBOs
+  // Offscreen HDR MSAA + resolve + half-res bloom ping-pong + post-tonemap LDR (for FXAA) FBOs
   let rtW = 0, rtH = 0, rtMsaa = false;
   let hdrMsaaFbo = null, hdrMsaaColorRb = null, hdrMsaaDepthRb = null;
   let hdrResFbo = null, hdrColorTex = null, hdrDirectDepthRb = null;
+  let ldrFbo = null, ldrColorTex = null;
   let bloomW = 0, bloomH = 0;
   let bloomFboA = null, bloomTexA = null, bloomFboB = null, bloomTexB = null;
   let carMeshes = [], carMats = [], carTextures = new Map(), carBbox = null;
@@ -6985,6 +6987,11 @@ void main() {
   bool isFront = uMirror < 0.0 ? !gl_FrontFacing : gl_FrontFacing;
   vec3 N = normalize(isFront ? vWNorm : -vWNorm);
   if (uHasNorm > 0.5) N = perturbNormal(N, baseUv);
+  // Tokuyoshi-Kaplanyan Geometric Specular Anti-Aliasing: kills sub-pixel shimmering on panel seams & bevels
+  vec3 dndu = dFdx(N);
+  vec3 dndv = dFdy(N);
+  float specAA = clamp(max(dot(dndu, dndu), dot(dndv, dndv)) * 0.48, 0.0, 0.26);
+  float seamDamp = 1.0 - smoothstep(0.015, 0.18, specAA) * 0.45;
   vec3 V = normalize(uCamPos - vWPos);
   float NdotV = max(dot(N, V), 0.001);
   vec3 R = reflect(-V, N);
@@ -7048,16 +7055,17 @@ void main() {
     float specMask = uHasMaps > 0.5 ? clamp(maps.r * 1.18, 0.10, 1.0) : 0.82;
     float gloss = uHasMaps > 0.5 ? clamp(maps.g, 0.22, 0.98) : clamp(log2(max(uSpecExp, 2.0)) / 8.0, 0.55, 0.94);
     float reflMask = uHasMaps > 0.5 ? clamp(maps.b, 0.12, 1.0) : clamp(uFresnel, 0.48, 0.98);
-    float baseRough = clamp(1.0 - gloss * 0.78, 0.14, 0.64);
+    float baseRough = clamp(sqrt(pow(clamp(1.0 - gloss * 0.78, 0.14, 0.64), 2.0) + specAA * 0.70), 0.14, 0.80);
     float metallic = clamp((detFlake * 0.55 + specMask * 0.42) * reflMask, 0.10, 0.76);
 
     vec3 F0base = mix(vec3(0.04), albedo, metallic);
     vec3 Fbase = fresnelSchlick(NdotV, F0base);
 
-    float coatStrength = clamp(reflMask * 1.05 + 0.20, 0.28, 1.0);
-    float coatRough = mix(0.11, 0.018, gloss) * mix(1.0, 0.52, clamp(uExtraSharp, 0.0, 1.0));
+    float coatStrength = clamp(reflMask * 1.05 + 0.20, 0.28, 1.0) * seamDamp;
+    float rawCoatRough = mix(0.11, 0.024, gloss) * mix(1.0, 0.56, clamp(uExtraSharp, 0.0, 1.0));
+    float coatRough = clamp(sqrt(rawCoatRough * rawCoatRough + specAA), 0.024, 0.62);
     float fExp = clamp(uFresnelExp, 2.2, 6.5);
-    float Fcoat = mix(clamp(uFresnelC * 0.35 + 0.055, 0.055, 0.24), clamp(uFresnel * 0.95 + 0.28, 0.68, 0.98), pow(1.0 - NdotV, fExp));
+    float Fcoat = mix(clamp(uFresnelC * 0.35 + 0.055, 0.055, 0.24), clamp(uFresnel * 0.95 + 0.28, 0.68, 0.98), pow(1.0 - NdotV, fExp)) * seamDamp;
 
     vec3 kD = (1.0 - Fcoat * 0.72) * (vec3(1.0) - Fbase * 0.55) * (1.0 - metallic * 0.48);
 
@@ -7071,7 +7079,7 @@ void main() {
     float sCoat3 = D_GGX(max(dot(N, H3), 0.0), max(0.022, coatRough)) * G_Smith(NdotV, NdotL3, max(0.022, coatRough)) / (4.0 * NdotV + 0.04);
     vec3 specCoat = (C1 * sCoat1 * 0.40 + C2 * sCoat2 * 0.14 + C3 * sCoat3 * 0.24) * coatStrength;
     if (uSunSpec > 0.05) {
-      specCoat += C1 * pow(max(dot(N, H1), 0.0), clamp(uSunSpecExp, 48.0, 480.0)) * min(uSunSpec, 8.0) * 0.22 * NdotL1 * shadow;
+      specCoat += C1 * pow(max(dot(N, H1), 0.0), clamp(uSunSpecExp * mix(1.0, 0.22, specAA * 3.5), 24.0, 480.0)) * min(uSunSpec, 8.0) * 0.22 * NdotL1 * shadow * seamDamp;
     }
 
     float coloredAmt = clamp(max(uColoredRefl, uReflMode >= 1.5 ? 0.32 : 0.0), 0.0, 1.0);
@@ -7081,30 +7089,33 @@ void main() {
     lit = diffLit * kD + baseSpec + baseEnv + specCoat * reflTint + coatEnv;
   } else if (uMatKind < 1.5) {
     // Crystal-Clear Automotive Glass: transparent head-on (shows interior seats!), sharp reflection at grazing
-    float gFres = 0.05 + 0.90 * pow(1.0 - NdotV, 4.0);
-    float gSpec = D_GGX(max(dot(N, H1), 0.0), 0.025) * NdotL1 * shadow * 0.34
-                + D_GGX(max(dot(N, H3), 0.0), 0.035) * NdotL3 * 0.18;
-    vec3 gEnv = sampleEnv(R, 0.015) * 1.22;
+    float gRough = clamp(sqrt(0.0006 + specAA * 0.85), 0.025, 0.48);
+    float gFres = (0.05 + 0.90 * pow(1.0 - NdotV, 4.0)) * seamDamp;
+    float gSpec = D_GGX(max(dot(N, H1), 0.0), gRough) * NdotL1 * shadow * 0.34
+                + D_GGX(max(dot(N, H3), 0.0), gRough * 1.25) * NdotL3 * 0.18;
+    vec3 gEnv = sampleEnv(R, gRough) * 1.22;
     alpha = clamp(mix(min(max(tex.a * 0.42, 0.12), 0.26), 0.84, gFres), 0.12, 0.86);
     lit = diffLit * 0.22 + (gEnv * gFres + C1 * gSpec) / max(alpha, 0.15);
   } else if (uMatKind < 2.5) {
     // Chrome / Billet Aluminum / Machined Rims
-    float cRough = uHasMaps > 0.5 ? clamp(1.0 - maps.g * 0.90, 0.03, 0.38) : 0.06;
+    float rawCRough = uHasMaps > 0.5 ? clamp(1.0 - maps.g * 0.90, 0.03, 0.38) : 0.06;
+    float cRough = clamp(sqrt(rawCRough * rawCRough + specAA), 0.03, 0.56);
     vec3 cBase = uHasTex > 0.5 ? mix(vec3(0.78), albedo, 0.52) : vec3(0.78);
-    vec3 F = fresnelSchlick(NdotV, cBase);
+    vec3 F = fresnelSchlick(NdotV, cBase) * seamDamp;
     float cSpec = (D_GGX(max(dot(N, H1), 0.0), cRough) * G_Smith(NdotV, NdotL1, cRough) * shadow * 0.55
                  + D_GGX(max(dot(N, H3), 0.0), cRough) * G_Smith(NdotV, NdotL3, cRough) * 0.28) / (4.0 * NdotV + 0.05);
     lit = diffLit * 0.12 + sampleEnv(R, cRough) * F * 1.32 * mix(0.52, 1.0, groundAO) + F * C1 * cSpec;
   } else if (uMatKind < 3.5) {
     // Tires / Rubber
     float rSpec = D_GGX(max(dot(N, H1), 0.0), 0.66) * NdotL1 * shadow * 0.14;
-    float rFres = pow(1.0 - NdotV, 4.5) * 0.10;
+    float rFres = pow(1.0 - NdotV, 4.5) * 0.10 * seamDamp;
     lit = diffLit * 0.82 + C1 * rSpec + sampleEnv(R, 0.78) * rFres * groundAO;
   } else {
     // Carbon Fiber / Grilles / Interior / Calipers / Trim
     float specM = uHasMaps > 0.5 ? clamp(maps.r, 0.04, 0.85) : clamp(uSpecular * 0.45, 0.05, 0.45);
-    float roughM = uHasMaps > 0.5 ? clamp(1.0 - maps.g * 0.82, 0.22, 0.88) : clamp(1.0 - log2(max(uSpecExp, 2.0)) / 9.5, 0.38, 0.86);
-    float reflM = uHasMaps > 0.5 ? clamp(maps.b * 0.65, 0.03, 0.55) : clamp(uFresnel * 0.28, 0.03, 0.28);
+    float rawRoughM = uHasMaps > 0.5 ? clamp(1.0 - maps.g * 0.82, 0.22, 0.88) : clamp(1.0 - log2(max(uSpecExp, 2.0)) / 9.5, 0.38, 0.86);
+    float roughM = clamp(sqrt(rawRoughM * rawRoughM + specAA * 0.80), 0.22, 0.92);
+    float reflM = (uHasMaps > 0.5 ? clamp(maps.b * 0.65, 0.03, 0.55) : clamp(uFresnel * 0.28, 0.03, 0.28)) * seamDamp;
     float mSpec = (D_GGX(max(dot(N, H1), 0.0), roughM) * NdotL1 * shadow * 0.28
                  + D_GGX(max(dot(N, H3), 0.0), roughM) * NdotL3 * 0.14) * specM;
     float mFres = mix(0.025, reflM, pow(1.0 - NdotV, 4.5));
@@ -7268,17 +7279,6 @@ void main() {
   float bloomStr = uPreset < 0.5 ? 0.28 : (uPreset < 1.5 ? 0.42 : 0.52);
   hdr += bloom * bloomStr;
 
-  // ReShade-style LumaSharpen (crisp panel gaps, carbon weave, brake rotors & decals)
-  vec3 n1 = texture(uHdrTex, vUv + vec2(uTexel.x, 0.0)).rgb;
-  vec3 n2 = texture(uHdrTex, vUv - vec2(uTexel.x, 0.0)).rgb;
-  vec3 n3 = texture(uHdrTex, vUv + vec2(0.0, uTexel.y)).rgb;
-  vec3 n4 = texture(uHdrTex, vUv - vec2(0.0, uTexel.y)).rgb;
-  vec3 blur4 = (n1 + n2 + n3 + n4) * 0.25;
-  float lumaC = dot(hdr, vec3(0.299, 0.587, 0.114));
-  float lumaB = dot(blur4, vec3(0.299, 0.587, 0.114));
-  float sharpDelta = clamp((lumaC - lumaB) * 0.34, -0.08, 0.08);
-  hdr = max(hdr + vec3(sharpDelta), vec3(0.0));
-
   // Exposure + ACES Filmic Tone Mapping
   float expGain = uPreset < 0.5 ? 1.08 : (uPreset < 1.5 ? 1.04 : 1.12);
   vec3 col = acesTone(hdr * expGain);
@@ -7293,8 +7293,102 @@ void main() {
   float vig = 1.0 - smoothstep(0.22, 0.85, r2) * 0.28;
   col *= vig;
 
-  // sRGB Gamma
-  fragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
+  // sRGB Gamma + pack perceptual luma into alpha for post-tonemap FXAA
+  vec3 srgb = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
+  float fxLuma = dot(srgb, vec3(0.299, 0.587, 0.114));
+  fragColor = vec4(srgb, fxLuma);
+}`;
+
+  // High-quality Post-Tonemap FXAA 3.11 pass (smooths high-contrast specular/panel edges after ACES)
+  const FXAA_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uLdrTex;
+uniform vec2 uTexel;
+out vec4 fragColor;
+
+void main() {
+  vec4 rgbyM = texture(uLdrTex, vUv);
+  float lumaM = rgbyM.a;
+  float lumaN = texture(uLdrTex, vUv + vec2(0.0,  uTexel.y)).a;
+  float lumaS = texture(uLdrTex, vUv + vec2(0.0, -uTexel.y)).a;
+  float lumaE = texture(uLdrTex, vUv + vec2( uTexel.x, 0.0)).a;
+  float lumaW = texture(uLdrTex, vUv + vec2(-uTexel.x, 0.0)).a;
+
+  float rangeMax = max(max(lumaN, lumaS), max(max(lumaE, lumaW), lumaM));
+  float rangeMin = min(min(lumaN, lumaS), min(min(lumaE, lumaW), lumaM));
+  float range = rangeMax - rangeMin;
+  if (range < max(0.0312, rangeMax * 0.0833)) {
+    fragColor = vec4(rgbyM.rgb, 1.0);
+    return;
+  }
+
+  float lumaNW = texture(uLdrTex, vUv + vec2(-uTexel.x,  uTexel.y)).a;
+  float lumaNE = texture(uLdrTex, vUv + vec2( uTexel.x,  uTexel.y)).a;
+  float lumaSW = texture(uLdrTex, vUv + vec2(-uTexel.x, -uTexel.y)).a;
+  float lumaSE = texture(uLdrTex, vUv + vec2( uTexel.x, -uTexel.y)).a;
+
+  float lumaNS = lumaN + lumaS;
+  float lumaWE = lumaW + lumaE;
+  float subpixAvg = (2.0 * (lumaNS + lumaWE) + (lumaNW + lumaNE + lumaSW + lumaSE)) * (1.0 / 12.0);
+  float subpixA = clamp(abs(subpixAvg - lumaM) / range, 0.0, 1.0);
+  float subpixB = (-2.0 * subpixA + 3.0) * subpixA * subpixA;
+  float subpixBlend = subpixB * subpixB * 0.78;
+
+  float edgeHorz = abs(-2.0 * lumaW + lumaNW + lumaSW) + abs(-2.0 * lumaM + lumaN + lumaS) * 2.0 + abs(-2.0 * lumaE + lumaNE + lumaSE);
+  float edgeVert = abs(-2.0 * lumaN + lumaNW + lumaNE) + abs(-2.0 * lumaM + lumaW + lumaE) * 2.0 + abs(-2.0 * lumaS + lumaSW + lumaSE);
+  bool isHorz = edgeHorz >= edgeVert;
+
+  float stepLen = isHorz ? uTexel.y : uTexel.x;
+  float luma1 = isHorz ? lumaS : lumaW;
+  float luma2 = isHorz ? lumaN : lumaE;
+  float grad1 = abs(luma1 - lumaM);
+  float grad2 = abs(luma2 - lumaM);
+  bool is1Steep = grad1 >= grad2;
+  float gradScaled = 0.25 * max(grad1, grad2);
+
+  float lumaLocalAvg;
+  if (is1Steep) {
+    stepLen = -stepLen;
+    lumaLocalAvg = 0.5 * (luma1 + lumaM);
+  } else {
+    lumaLocalAvg = 0.5 * (luma2 + lumaM);
+  }
+
+  vec2 curUv = vUv;
+  if (isHorz) curUv.y += stepLen * 0.5;
+  else curUv.x += stepLen * 0.5;
+
+  vec2 offset = isHorz ? vec2(uTexel.x, 0.0) : vec2(0.0, uTexel.y);
+  vec2 uv1 = curUv - offset;
+  vec2 uv2 = curUv + offset;
+  float end1 = texture(uLdrTex, uv1).a - lumaLocalAvg;
+  float end2 = texture(uLdrTex, uv2).a - lumaLocalAvg;
+  bool done1 = abs(end1) >= gradScaled;
+  bool done2 = abs(end2) >= gradScaled;
+
+  const float STEPS[6] = float[6](1.0, 1.5, 2.0, 2.0, 4.0, 8.0);
+  for (int i = 0; i < 6; i++) {
+    if (!done1) { uv1 -= offset * STEPS[i]; end1 = texture(uLdrTex, uv1).a - lumaLocalAvg; done1 = abs(end1) >= gradScaled; }
+    if (!done2) { uv2 += offset * STEPS[i]; end2 = texture(uLdrTex, uv2).a - lumaLocalAvg; done2 = abs(end2) >= gradScaled; }
+    if (done1 && done2) break;
+  }
+
+  float dist1 = isHorz ? (vUv.x - uv1.x) : (vUv.y - uv1.y);
+  float dist2 = isHorz ? (uv2.x - vUv.x) : (uv2.y - vUv.y);
+  bool isDir1 = dist1 < dist2;
+  float distMin = min(dist1, dist2);
+  float edgeLen = dist1 + dist2;
+  bool isLumaCenterSmaller = lumaM < lumaLocalAvg;
+  bool correctVar = ((isDir1 ? end1 : end2) < 0.0) != isLumaCenterSmaller;
+  float pixelOffset = correctVar ? (0.5 - distMin / max(edgeLen, 1e-5)) : 0.0;
+  float finalBlend = max(pixelOffset, subpixBlend);
+
+  vec2 finalUv = vUv;
+  if (isHorz) finalUv.y += finalBlend * stepLen;
+  else finalUv.x += finalBlend * stepLen;
+  vec3 outCol = texture(uLdrTex, finalUv).rgb;
+  fragColor = vec4(outCol, 1.0);
 }`;
 
   function compile(type, src) {
@@ -7347,7 +7441,8 @@ void main() {
     progBloom = link(FULLSCR_VS, BLOOM_FS);
     progBlur = link(FULLSCR_VS, BLUR_FS);
     progPost = link(FULLSCR_VS, POST_FS);
-    if (!progCar || !progFloor || !progShadow || !progBg || !progBloom || !progBlur || !progPost) { gl = null; return false; }
+    progFxaa = link(FULLSCR_VS, FXAA_FS);
+    if (!progCar || !progFloor || !progShadow || !progBg || !progBloom || !progBlur || !progPost || !progFxaa) { gl = null; return false; }
 
     carLocs = {};
     for (const nm of [
@@ -7432,8 +7527,10 @@ void main() {
     const delTex = (t) => { if (t) gl.deleteTexture(t); };
     delFbo(hdrMsaaFbo); delRb(hdrMsaaColorRb); delRb(hdrMsaaDepthRb);
     delFbo(hdrResFbo); delTex(hdrColorTex); delRb(hdrDirectDepthRb);
+    delFbo(ldrFbo); delTex(ldrColorTex);
     delFbo(bloomFboA); delTex(bloomTexA); delFbo(bloomFboB); delTex(bloomTexB);
     hdrMsaaFbo = hdrMsaaColorRb = hdrMsaaDepthRb = hdrResFbo = hdrColorTex = hdrDirectDepthRb = null;
+    ldrFbo = ldrColorTex = null;
     bloomFboA = bloomTexA = bloomFboB = bloomTexB = null;
 
     const ifmt = useFloatHdr ? gl.RGBA16F : gl.RGBA8;
@@ -7455,7 +7552,7 @@ void main() {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, hdrColorTex, 0);
 
     const maxS = gl.getParameter(gl.MAX_SAMPLES) || 1;
-    const samples = Math.min(4, maxS);
+    const samples = Math.min(8, maxS);
     rtMsaa = false;
     if (samples >= 2) {
       hdrMsaaFbo = gl.createFramebuffer();
@@ -7493,6 +7590,17 @@ void main() {
     bloomFboB = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboB);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bloomTexB, 0);
+
+    ldrColorTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, ldrColorTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    ldrFbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ldrFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ldrColorTex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -7797,7 +7905,8 @@ void main() {
     // Continuously rotate unless paused manually or actively dragging the mouse
     if (!dragging && !manualPause) yaw += dt * 0.24;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Render with 1.5x supersampling floor on 1080p displays (clamped to 2x) for razor-smooth car edges
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
     const w = Math.max(2, Math.floor((hostEl ? hostEl.clientWidth : 640) * dpr));
     const h = Math.max(2, Math.floor((hostEl ? hostEl.clientHeight : 360) * dpr));
     if (canvas.width !== w || canvas.height !== h) {
@@ -7995,8 +8104,8 @@ void main() {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
-    // 7. Final Photographic Post-Processing Pass (ACES Filmic + Bloom + LumaSharpen + Vignette)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // 7. Photographic Post-Processing Pass (ACES Filmic + Bloom + Vignette -> LDR sRGB buffer)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ldrFbo);
     gl.viewport(0, 0, w, h);
     gl.useProgram(progPost);
     gl.activeTexture(gl.TEXTURE0);
@@ -8007,6 +8116,16 @@ void main() {
     gl.uniform1i(gl.getUniformLocation(progPost, "uBloomTex"), 1);
     gl.uniform2f(gl.getUniformLocation(progPost, "uTexel"), 1.0 / w, 1.0 / h);
     gl.uniform1f(gl.getUniformLocation(progPost, "uPreset"), preset);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 8. Post-Tonemap FXAA 3.11 Pass (eliminates specular & panel-seam stair-stepping to screen)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(progFxaa);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, ldrColorTex);
+    gl.uniform1i(gl.getUniformLocation(progFxaa, "uLdrTex"), 0);
+    gl.uniform2f(gl.getUniformLocation(progFxaa, "uTexel"), 1.0 / w, 1.0 / h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.activeTexture(gl.TEXTURE0);
