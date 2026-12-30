@@ -3419,8 +3419,125 @@ const bwTabs = (list, cur) => `<div class="bw-tabs">${list.map(([k, l]) => `<but
 
 /* ---- track browser (Content Manager style: 50/50 split, GT categories, CM sort) ---- */
 let tb = null;
+const COUNTRY_PT = {
+  "albania": "Albânia",
+  "algeria": "Argélia",
+  "andorra": "Andorra",
+  "argentina": "Argentina",
+  "armenia": "Armênia",
+  "australia": "Austrália",
+  "austria": "Áustria",
+  "azerbaijan": "Azerbaijão",
+  "bahrain": "Bahrein",
+  "belarus": "Bielorrússia",
+  "belgium": "Bélgica",
+  "bolivia": "Bolívia",
+  "bosnia and herzegovina": "Bósnia e Herzegovina",
+  "brazil": "Brasil",
+  "bulgaria": "Bulgária",
+  "canada": "Canadá",
+  "cayman islands": "Ilhas Cayman",
+  "chile": "Chile",
+  "china": "China",
+  "colombia": "Colômbia",
+  "costa rica": "Costa Rica",
+  "croatia": "Croácia",
+  "cuba": "Cuba",
+  "cyprus": "Chipre",
+  "czech republic": "República Tcheca",
+  "czech rep.": "República Tcheca",
+  "czechia": "República Tcheca",
+  "denmark": "Dinamarca",
+  "ecuador": "Equador",
+  "egypt": "Egito",
+  "el salvador": "El Salvador",
+  "england": "Inglaterra",
+  "estonia": "Estônia",
+  "finland": "Finlândia",
+  "france": "França",
+  "georgia": "Geórgia",
+  "germany": "Alemanha",
+  "great britain": "Reino Unido",
+  "united kingdom": "Reino Unido",
+  "uk": "Reino Unido",
+  "greece": "Grécia",
+  "hong kong": "Hong Kong",
+  "hungary": "Hungria",
+  "iceland": "Islândia",
+  "india": "Índia",
+  "indonesia": "Indonésia",
+  "iran": "Irã",
+  "ireland": "Irlanda",
+  "israel": "Israel",
+  "italy": "Itália",
+  "jamaica": "Jamaica",
+  "japan": "Japão",
+  "kazakhstan": "Cazaquistão",
+  "kenya": "Quênia",
+  "korea": "Coreia do Sul",
+  "south korea": "Coreia do Sul",
+  "kuwait": "Kuwait",
+  "latvia": "Letônia",
+  "lebanon": "Líbano",
+  "liechtenstein": "Liechtenstein",
+  "lithuania": "Lituânia",
+  "luxembourg": "Luxemburgo",
+  "malaysia": "Malásia",
+  "malta": "Malta",
+  "mexico": "México",
+  "monaco": "Mônaco",
+  "morocco": "Marrocos",
+  "netherlands": "Países Baixos",
+  "holland": "Países Baixos",
+  "new zealand": "Nova Zelândia",
+  "nigeria": "Nigéria",
+  "norway": "Noruega",
+  "oman": "Omã",
+  "pakistan": "Paquistão",
+  "panama": "Panamá",
+  "paraguay": "Paraguai",
+  "peru": "Peru",
+  "philippines": "Filipinas",
+  "poland": "Polônia",
+  "portugal": "Portugal",
+  "puerto rico": "Porto Rico",
+  "qatar": "Catar",
+  "romania": "Romênia",
+  "russia": "Rússia",
+  "san marino": "San Marino",
+  "saudi arabia": "Arábia Saudita",
+  "scotland": "Escócia",
+  "serbia": "Sérvia",
+  "singapore": "Singapura",
+  "slovakia": "Eslováquia",
+  "slovenia": "Eslovênia",
+  "south africa": "África do Sul",
+  "spain": "Espanha",
+  "sweden": "Suécia",
+  "switzerland": "Suíça",
+  "taiwan": "Taiwan",
+  "thailand": "Tailândia",
+  "tunisia": "Tunísia",
+  "turkey": "Turquia",
+  "ukraine": "Ucrânia",
+  "united arab emirates": "Emirados Árabes Unidos",
+  "united arab emirate": "Emirados Árabes Unidos",
+  "uae": "Emirados Árabes Unidos",
+  "united states": "Estados Unidos",
+  "usa": "Estados Unidos",
+  "us": "Estados Unidos",
+  "uruguay": "Uruguai",
+  "venezuela": "Venezuela",
+  "vietnam": "Vietnã",
+  "wales": "País de Gales",
+};
+function translateCountry(c) {
+  const s = String(c || "").trim();
+  if (!s || LANG !== "pt-BR") return s;
+  return COUNTRY_PT[s.toLowerCase()] || s;
+}
 const isNoLocation = (c) => !c || c === "No Location" || c === "N/A";
-const displayCountry = (c) => (isNoLocation(c) ? t("country_no_location") : c);
+const displayCountry = (c) => (isNoLocation(c) ? t("country_no_location") : translateCountry(c));
 const GT_TRACK_CATS = [
   { id: "world", labelKey: "cat_world", subKey: "cat_world_sub", color: "#e63946" },
   { id: "original", labelKey: "cat_original", subKey: "cat_original_sub", color: "#3a86ff" },
@@ -4357,7 +4474,7 @@ const G = {
 };
 
 const isUnknownBrandCountry = (c) => !c || c === "N/A" || c === "No Location" || c === "Unknown";
-const displayBrandCountry = (c) => (isUnknownBrandCountry(c) ? t("garage_country_unknown") : c);
+const displayBrandCountry = (c) => (isUnknownBrandCountry(c) ? t("garage_country_unknown") : translateCountry(c));
 
 async function openGarage(optsCfg) {
   G.pickMode = !!(optsCfg && optsCfg.pickForQuick);
@@ -5243,7 +5360,7 @@ function garageScreen() {
     brandBanner = `<div class="gt-brand-banner" data-ctx-brand="${esc(G.brand)}">
       <img class="gt-bb-logo" src="${brandBadgeUrl(G.brand, badgeCarId)}" onerror="this.remove()">
       <b class="gt-bb-name">${esc(G.brand)}</b>
-      ${brandCountry ? `<span class="gt-bb-sep"></span><img class="gt-bb-flag" src="${flagUrl(brandCountry)}" onerror="this.remove()"><span class="gt-bb-country">${esc(brandCountry)}</span>` : ""}
+      ${brandCountry ? `<span class="gt-bb-sep"></span><img class="gt-bb-flag" src="${flagUrl(brandCountry)}" onerror="this.remove()"><span class="gt-bb-country">${esc(displayBrandCountry(brandCountry))}</span>` : ""}
       <span class="sub" style="margin-left:auto;font-variant-numeric:tabular-nums"><b style="color:#fff">${carIdx + 1}</b> / ${list.length}</span>
     </div>`;
   } else if (G.mode === "pinned" && G.pin !== null) {
@@ -8445,7 +8562,7 @@ async function openGridEditorModal() {
         <td><div class="ge-car"><img class="bdg" src="/img/badge/${encodeURIComponent(en.car)}?t=${T}" onerror="this.style.visibility='hidden'"><span title="${esc(car ? car.name : en.car)}">${esc(car ? car.name : en.car)}</span></div></td>
         <td><div class="ge-skin"><img src="${carImg(en.car, curSkin)}" ${hide}><select class="ge-sel" data-ge-i="${idx}" data-ge-f="skin">${skins.map((s) => `<option value="${esc(s.id)}" ${s.id === curSkin ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></div></td>
         <td><input class="ge-in" data-ge-i="${idx}" data-ge-f="name" placeholder="${esc(t("ge_random"))}" value="${esc(en.name || "")}"></td>
-        <td><select class="ge-sel" data-ge-i="${idx}" data-ge-f="nationality"><option value="">${esc(t("ge_random"))}</option>${GE_NATIONS.map((n) => `<option value="${esc(n)}" ${en.nationality === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></td>
+        <td><select class="ge-sel" data-ge-i="${idx}" data-ge-f="nationality"><option value="">${esc(t("ge_random"))}</option>${GE_NATIONS.map((n) => `<option value="${esc(n)}" ${en.nationality === n ? "selected" : ""}>${esc(translateCountry(n))}</option>`).join("")}</select></td>
         <td><input type="number" class="ge-num" min="50" max="100" data-ge-i="${idx}" data-ge-f="ai_level" placeholder="${esc(t("ge_auto"))}" value="${en.ai_level ?? ""}"></td>
         <td><input type="number" class="ge-num" min="0" max="100" data-ge-i="${idx}" data-ge-f="ai_aggression" placeholder="${esc(t("ge_auto"))}" value="${en.ai_aggression ?? ""}"></td>
         <td><input type="number" class="ge-num" min="0" max="500" step="5" data-ge-i="${idx}" data-ge-f="ballast" value="${en.ballast || 0}"></td>
