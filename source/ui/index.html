@@ -188,9 +188,28 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .grad .who b{display:block;font-size:16px;font-weight:700} .grad .who span{font-size:12.5px;opacity:.85}
 .av{position:relative;width:36px;height:36px;border:2px solid #0b0b0b;background:linear-gradient(135deg,#2b2b2b,#0d0d0d);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px;overflow:hidden;flex:none}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} .av.has span{display:none}
-.grad .opt{background:none;border:0;color:#0b0b0b;padding:0 2px;display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1;cursor:pointer}
+.grad .opt{position:relative;background:none;border:0;color:#0b0b0b;padding:0 2px;display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1;cursor:pointer}
 .grad .opt small{font-size:8px;letter-spacing:.1em;font-weight:600} .grad .opt span{font-size:21px}
 .grad .opt:hover span{transform:rotate(30deg)}
+.grad .opt.has-update{padding-right:12px}
+.grad .opt .upd-dot{position:absolute;right:0;top:14px;width:11px;height:11px;border-radius:50%;background:#e51937;border:2px solid #fff;box-shadow:0 0 8px rgba(229,25,55,.85);animation:updPulse 1.8s ease-in-out infinite;pointer-events:none}
+@keyframes updPulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(229,25,55,.75)}50%{transform:scale(1.12);box-shadow:0 0 0 5px rgba(229,25,55,0)}}
+.set-top-row{display:grid;grid-template-columns:minmax(220px,1fr) minmax(260px,1.15fr);gap:18px;align-items:start}
+@media(max-width:720px){.set-top-row{grid-template-columns:1fr}}
+.upd-box{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.03);padding:10px 12px}
+.upd-box.avail{border-color:rgba(255,45,106,.7);background:rgba(255,45,106,.08)}
+.upd-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.upd-head label{margin:0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.upd-ver{font-size:11px;font-weight:700;padding:1px 7px;border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.06);color:#e8edf5;font-variant-numeric:tabular-nums}
+.upd-st{font-size:12.5px;color:#cfd4dc;margin-bottom:8px;line-height:1.35}
+.upd-st.ok{color:#52e093}
+.upd-st.avail{color:#ff8fb1;font-weight:600}
+.upd-st.err{color:#ff8e8e}
+.upd-btns{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.upd-btns .btn,.upd-btns .btn.ghost{padding:6px 12px;font-size:11px;clip-path:none}
+.upd-notes{margin-top:8px;font-size:11.5px;color:var(--dim)}
+.upd-notes summary{cursor:pointer;color:#ffd23c;user-select:none}
+.upd-notes pre{margin:6px 0 0;padding:8px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14);color:#dbe0e8;font-family:inherit;white-space:pre-wrap;max-height:120px;overflow:auto;line-height:1.35}
 .pcstrip{flex:none;display:flex;align-items:center;gap:16px;height:34px;padding:0 26px;background:linear-gradient(90deg,#d8dcdf,#c9cdd1);color:#262a30;clip-path:polygon(0 0,100% 0,calc(100% - 14px) 100%,12px 100%);margin:0 36px 0 20px;user-select:none}
 .pcstrip b{letter-spacing:.14em;text-transform:uppercase;font-size:13px} .pcstrip .sp{flex:1}
 .pcstrip .keys{font-size:11px;letter-spacing:.1em;opacity:.75}
@@ -646,6 +665,9 @@ a,code{color:#ffd23c}
 .cm-det-vis .gt-3d-btn.on{background:#ffd23c;border-color:#ffd23c;color:#111}
 .cm-det-vis .gt-skin-pill{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.76);border:1px solid rgba(255,255,255,.22);padding:2px 8px;font-size:11px;color:#e8edf5;z-index:3;pointer-events:none;max-width:58%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cm-det-vis .gt-3d-hint{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.64);border:1px solid rgba(255,255,255,.16);padding:2px 7px;font-size:9.5px;color:var(--dim);z-index:3;pointer-events:none}
+.cm-det-vis .gt-3d-playpause{position:absolute;right:8px;bottom:32px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;padding:0;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.32);color:#e8edf5;font-size:10px;line-height:1;cursor:pointer;backdrop-filter:blur(4px);transition:border-color .12s,color .12s,background .12s}
+.cm-det-vis .gt-3d-playpause:hover{border-color:#ffd23c;color:#ffd23c}
+.cm-det-vis .gt-3d-playpause.paused{background:#ffd23c;border-color:#ffd23c;color:#111}
 .cm-det-vis .qr-nav{width:26px;height:44px;font-size:18px}
 .cm-det-img{width:100%;aspect-ratio:16/9;object-fit:cover;background:#0a0a0a;border:1px solid rgba(255,255,255,.22)}
 .cm-chart{background:#090b0f;border:1px solid rgba(255,255,255,.2);padding:10px 12px}
@@ -672,10 +694,12 @@ a,code{color:#ffd23c}
 .gt-bb-sep{width:1px;height:22px;background:rgba(255,255,255,.22);flex:none}
 .gt-bb-flag{height:22px;width:auto;max-width:36px;object-fit:contain;border:1px solid rgba(255,255,255,.22);flex:none}
 .gt-bb-country{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#cfd4dc}
-.gt-meta-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;margin:0}
+.gt-meta-row{display:grid;grid-template-columns:78px minmax(112px,.85fr) minmax(0,1fr);gap:8px;margin:0}
 .gt-meta-box{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.03);padding:5px 10px;min-width:0}
-.gt-meta-box b{display:block;font-size:13.5px;font-weight:600;line-height:1.15;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gt-meta-box span{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
+.gt-meta-box b{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;line-height:1.15;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gt-meta-box b .gt-meta-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gt-meta-flag{height:13px;width:auto;max-width:21px;object-fit:contain;border:1px solid rgba(255,255,255,.22);flex:none}
+.gt-meta-box > span{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
 .tb-brands{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px;max-height:46vh;overflow-y:auto;padding:4px 2px;margin-top:10px}
 .tb-brand{position:relative;background:#121212;border:1px solid rgba(255,255,255,.22);color:#fff;padding:10px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;cursor:pointer}
 .tb-brand:hover{border-color:#ffd23c;background:rgba(255,210,60,.1)}
@@ -698,6 +722,9 @@ a,code{color:#ffd23c}
 .su-new-bar input{flex:1;min-width:160px;padding:7px 10px;font-size:13px}
 .su-new-bar .btn,.su-new-bar .btn.ghost{padding:7px 14px;font-size:11.5px;clip-path:none}
 .gt-visual .gt-3d-hint{position:absolute;right:14px;bottom:12px;background:rgba(0,0,0,.64);border:1px solid rgba(255,255,255,.18);padding:3px 9px;font-size:10.5px;letter-spacing:.06em;color:var(--dim);z-index:3;pointer-events:none}
+.gt-visual .gt-3d-playpause{position:absolute;right:14px;bottom:42px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:30px;height:26px;padding:0;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.32);color:#e8edf5;font-size:11px;line-height:1;cursor:pointer;backdrop-filter:blur(4px);transition:border-color .12s,color .12s,background .12s}
+.gt-visual .gt-3d-playpause:hover{border-color:#ffd23c;color:#ffd23c}
+.gt-visual .gt-3d-playpause.paused{background:#ffd23c;border-color:#ffd23c;color:#111}
 .gt-skin-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:4;width:42px;height:68px;background:rgba(8,10,14,.62);border:1px solid rgba(255,255,255,.28);color:#fff;font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px);transition:background .12s,border-color .12s,color .12s,opacity .12s}
 .gt-skin-nav:hover:not(:disabled){background:rgba(255,210,60,.18);border-color:#ffd23c;color:#ffd23c}
 .gt-skin-nav:disabled{opacity:.22;cursor:default}
@@ -729,7 +756,10 @@ a,code{color:#ffd23c}
 .gt-spec{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.03);padding:6px 10px}
 .gt-spec b{display:block;font-size:17px;font-weight:600;line-height:1.15}
 .gt-spec span{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
-.gt-skins-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.gt-skins-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;--skin-min-w:74px;--skin-max-w:104px}
+.gt-skins-row.grid-fit{display:grid;grid-auto-flow:row;grid-template-columns:repeat(var(--skin-cols,6),minmax(0,1fr));gap:6px;overflow-x:hidden}
+.gt-skins-row.grid-scroll{display:grid;grid-auto-flow:row;grid-template-columns:repeat(var(--skin-cols,6),var(--skin-col-w,84px));justify-content:start;gap:6px;overflow-x:auto}
+.gt-skins-row.grid-fit .gt-skin,.gt-skins-row.grid-scroll .gt-skin{width:100%}
 .gt-skin{position:relative;flex:none;width:86px;border:2px solid rgba(255,255,255,.22);background:#0c0c0c;padding:0;overflow:hidden;cursor:pointer;text-align:left}
 .gt-skin:hover{border-color:#ffd23c}
 .gt-skin.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
@@ -766,17 +796,23 @@ a,code{color:#ffd23c}
 .gt-card .favmark{position:absolute;top:5px;right:7px;color:#ffd23c;font-size:13px;text-shadow:0 1px 4px #000}
 
 /* 2-row compact strip mode */
-.gt-show.rows2 .gt-stage{padding:10px 28px 8px;gap:18px}
+.gt-show.rows2 .gt-stage{padding:8px 24px 6px;gap:16px}
 .gt-show.rows2 .gt-visual{min-height:220px}
-.gt-show.rows2 .gt-info{padding:10px 14px;gap:6px}
-.gt-show.rows2 .gt-info h1{font-size:20px}
-.gt-show.rows2 .gt-spec{padding:4px 9px}
-.gt-show.rows2 .gt-spec b{font-size:16px}
+.gt-show.rows2 .gt-info{padding:8px 12px;gap:5px}
+.gt-show.rows2 .gt-info h1{font-size:18.5px}
+.gt-show.rows2 .gt-spec{padding:3px 8px}
+.gt-show.rows2 .gt-spec b{font-size:15px}
 .gt-show.rows2 .gt-skin{width:80px}
 .gt-show.rows2 .gt-skin img{height:40px}
-.gt-show.rows2 .gt-meta-box{padding:4px 9px}
-.gt-show.rows2 .gt-actions .btn{padding:7px 18px;font-size:11px}
-.gt-show.rows2 .gt-fav{padding:5px 10px;font-size:11px}
+.gt-show.rows2 .gt-skins-row{--skin-min-w:70px;--skin-max-w:96px;gap:5px}
+.gt-show.rows2 .gt-skins-row.grid-fit,.gt-show.rows2 .gt-skins-row.grid-scroll{gap:5px}
+.gt-show.rows2 .gt-skins-row.grid-fit .gt-skin,.gt-show.rows2 .gt-skins-row.grid-scroll .gt-skin{width:100%}
+.gt-show.rows2 .gt-skins-row.rows2 .gt-skin img{height:32px}
+.gt-show.rows2 .gt-meta-box{padding:3px 8px}
+.gt-show.rows2 .gt-meta-box b{font-size:12.5px}
+.gt-show.rows2 .gt-actions{padding-top:2px}
+.gt-show.rows2 .gt-actions .btn{padding:6px 16px;font-size:11px}
+.gt-show.rows2 .gt-fav{padding:5px 9px;font-size:11px}
 .gt-strip-wrap.rows2{padding:8px 16px 10px}
 .gt-strip-wrap.rows2 .gt-strip-track{height:208px}
 .gt-strip-wrap.rows2 .gt-arrow{height:166px}
@@ -804,29 +840,34 @@ a,code{color:#ffd23c}
   .gt-stage,.gt-show.rows2 .gt-stage{max-width:none;grid-template-columns:minmax(0,1.52fr) minmax(440px,1fr);padding:14px 24px 12px;gap:22px}
   .gt-brands,.gt-pins,.gt-map-countries,.gt-sr-head,.gt-sr-grid{max-width:none}
 }
-@media (min-width: 1600px) and (min-height: 860px) {
+@media (min-width: 1600px) and (min-height: 940px) {
   .gt-visual img#gt-main-img{max-height:580px}
-  .gt-info,.gt-show.rows2 .gt-info{padding:20px 24px;gap:14px}
-  .gt-info .round{font-size:13px;letter-spacing:.16em}
-  .gt-info h1,.gt-show.rows2 .gt-info h1{font-size:30px;line-height:1.15}
-  .gt-star-btn{font-size:23px}
-  .gt-specs{gap:12px}
-  .gt-spec,.gt-show.rows2 .gt-spec{padding:12px 14px}
-  .gt-spec b,.gt-show.rows2 .gt-spec b{font-size:24px}
-  .gt-spec span{font-size:11px}
-  .gt-skin-head .sub{font-size:12px}
-  .gt-pin-btn{padding:4px 11px;font-size:11px}
-  .gt-skins-row{gap:9px;padding-bottom:6px}
-  .gt-skin,.gt-show.rows2 .gt-skin{width:118px}
-  .gt-skin img,.gt-show.rows2 .gt-skin img{height:66px}
-  .gt-skin span{font-size:11px;padding:4px 6px}
-  .gt-meta-row{grid-template-columns:128px minmax(0,1fr);gap:12px}
-  .gt-meta-box,.gt-show.rows2 .gt-meta-box{padding:10px 14px}
-  .gt-meta-box b{font-size:17px}
-  .gt-meta-box span{font-size:10.5px}
-  .gt-actions{gap:10px;padding-top:8px}
-  .gt-actions .btn,.gt-show.rows2 .gt-actions .btn{padding:12px 28px;font-size:13.5px;letter-spacing:.14em}
-  .gt-fav,.gt-show.rows2 .gt-fav{padding:10px 16px;font-size:13px}
+  .gt-info,.gt-show.rows2 .gt-info{padding:13px 18px;gap:8px}
+  .gt-info .round{font-size:12.5px;letter-spacing:.16em}
+  .gt-info h1,.gt-show.rows2 .gt-info h1{font-size:25px;line-height:1.15}
+  .gt-star-btn{font-size:21px}
+  .gt-specs{gap:10px}
+  .gt-spec,.gt-show.rows2 .gt-spec{padding:7px 12px}
+  .gt-spec b,.gt-show.rows2 .gt-spec b{font-size:21px}
+  .gt-spec span{font-size:10.5px}
+  .gt-skin-head .sub{font-size:11.5px}
+  .gt-pin-btn{padding:3px 10px;font-size:10.5px}
+  .gt-skins-row,.gt-show.rows2 .gt-skins-row{--skin-min-w:84px;--skin-max-w:116px;gap:7px;padding-bottom:4px}
+  .gt-skins-row.grid-fit,.gt-skins-row.grid-scroll,.gt-show.rows2 .gt-skins-row.grid-fit,.gt-show.rows2 .gt-skins-row.grid-scroll{gap:7px}
+  .gt-skin,.gt-show.rows2 .gt-skin{width:98px}
+  .gt-skins-row.grid-fit .gt-skin,.gt-skins-row.grid-scroll .gt-skin,.gt-show.rows2 .gt-skins-row.grid-fit .gt-skin,.gt-show.rows2 .gt-skins-row.grid-scroll .gt-skin{width:100%}
+  .gt-skin img,.gt-show.rows2 .gt-skin img{height:54px}
+  .gt-skins-row.rows2 .gt-skin img{height:48px}
+  .gt-show.rows2 .gt-skins-row.rows2 .gt-skin img{height:42px}
+  .gt-skin span{font-size:10.5px;padding:3px 5px}
+  .gt-meta-row{grid-template-columns:96px minmax(140px,.85fr) minmax(0,1fr);gap:10px}
+  .gt-meta-box,.gt-show.rows2 .gt-meta-box{padding:6px 12px}
+  .gt-meta-box b{font-size:15.5px}
+  .gt-meta-flag{height:15px;max-width:24px}
+  .gt-meta-box > span{font-size:10px}
+  .gt-actions{gap:8px;padding-top:4px}
+  .gt-actions .btn,.gt-show.rows2 .gt-actions .btn{padding:10px 22px;font-size:12.5px;letter-spacing:.13em}
+  .gt-fav,.gt-show.rows2 .gt-fav{padding:8px 14px;font-size:12px}
 }
 
 /* ---- Quick Race screen (CM-inspired dense 3-column dashboard) ---- */
@@ -1281,6 +1322,7 @@ const I18N = {
     tab_countries: "Countries",
     tab_tags: "Tags",
     tab_all: "All",
+    tab_new: "New",
     tab_brands: "Brands",
     tab_classes: "Classes",
     select_track: "SELECT TRACK",
@@ -1499,6 +1541,7 @@ const I18N = {
     tab_favorites: "★ Favorites",
     fav_tracks_hint: "Your favorite tracks (including tracks imported from Content Manager).",
     no_fav_tracks: "No favorite tracks yet. Import them from Content Manager in Garage or Settings.",
+    no_new_tracks: "No recently added tracks.",
     qr_ai_cm_preset: "CM Presets",
     qr_cm_preset_pick: "Choose a Content Manager Race Grid preset…",
     qr_cm_preset_none: "No Race Grid presets found in Content Manager.",
@@ -1517,6 +1560,8 @@ const I18N = {
     showroom_fallback: "2D preview (encrypted or unavailable 3D)",
     showroom_btn_3d: "3D",
     showroom_btn_2d: "2D",
+    showroom_pause_btn: "Pause",
+    showroom_play_btn: "Play",
     showroom_preset_studio: "Studio",
     showroom_preset_redux: "Redux",
     showroom_preset_neon: "Neon",
@@ -1592,12 +1637,28 @@ const I18N = {
     su_create_track_ph: "Track folder (blank = generic)",
     su_create_confirm: "Create",
     set_tab_general: "General",
+    upd_h: "Updates",
+    upd_badge_tip: "Update v{ver} available — open Options to update",
+    upd_idle: "Current version: v{ver}",
+    upd_checking: "Checking GitHub for updates…",
+    upd_up_to_date: "Up to date (v{ver}).",
+    upd_available: "New version v{ver} available!",
+    upd_downloading: "Downloading v{ver}…",
+    upd_extracting: "Extracting update package…",
+    upd_applying: "Applying update and restarting…",
+    upd_check_btn: "Check updates",
+    upd_recheck_btn: "Check",
+    upd_apply_btn: "Update to v{ver}",
+    upd_open_gh_btn: "GitHub",
+    upd_notes_toggle: "Release notes",
+    upd_confirm: "Download and install Project CORSA v{ver}?\n\nThe launcher will restart automatically. Your career saves and settings are kept.",
     set_tab_advanced: "Advanced",
     set_adv_cm_h: "Auto-adapt & Content Manager",
     set_adv_cm_sub: "Automatically adapt career series to your installed AC mods, or import favorites and 5-star ratings from Content Manager.",
     set_adv_career_h: "Career Management",
     set_adv_career_sub: "Reset your current career save (a backup is kept as career_save.json.old).",
     garage_year: "Year",
+    garage_country: "Country",
     garage_author: "Author",
     garage_transfer_brand: "Transfer brand",
     transfer_title: "Transfer car to another brand",
@@ -1942,6 +2003,7 @@ const I18N = {
     tab_countries: "Países",
     tab_tags: "Tags",
     tab_all: "Todas",
+    tab_new: "Novos",
     tab_brands: "Marcas",
     tab_classes: "Classes",
     select_track: "SELECIONAR PISTA",
@@ -2160,6 +2222,7 @@ const I18N = {
     tab_favorites: "★ Favoritas",
     fav_tracks_hint: "Suas pistas favoritas (incluindo as importadas do Content Manager).",
     no_fav_tracks: "Nenhuma pista favorita ainda. Importe do Content Manager pela Garagem ou Configurações.",
+    no_new_tracks: "Nenhuma pista nova adicionada recentemente.",
     qr_ai_cm_preset: "Presets do CM",
     qr_cm_preset_pick: "Escolha um preset de Grid do Content Manager…",
     qr_cm_preset_none: "Nenhum preset de Race Grid encontrado no Content Manager.",
@@ -2178,6 +2241,8 @@ const I18N = {
     showroom_fallback: "Prévia 2D (3D criptografado ou indisponível)",
     showroom_btn_3d: "3D",
     showroom_btn_2d: "2D",
+    showroom_pause_btn: "Pausar",
+    showroom_play_btn: "Girar",
     showroom_preset_studio: "Estúdio",
     showroom_preset_redux: "Redux",
     showroom_preset_neon: "Neon",
@@ -2253,12 +2318,28 @@ const I18N = {
     su_create_track_ph: "Pista (vazio = genérico)",
     su_create_confirm: "Criar",
     set_tab_general: "Geral",
+    upd_h: "Atualizações",
+    upd_badge_tip: "Atualização v{ver} disponível — abra Opções para atualizar",
+    upd_idle: "Versão instalada: v{ver}",
+    upd_checking: "Verificando atualizações no GitHub…",
+    upd_up_to_date: "Você está na versão mais recente (v{ver}).",
+    upd_available: "Nova versão v{ver} disponível!",
+    upd_downloading: "Baixando v{ver}…",
+    upd_extracting: "Extraindo arquivos da atualização…",
+    upd_applying: "Aplicando atualização e reiniciando…",
+    upd_check_btn: "Verificar atualizações",
+    upd_recheck_btn: "Verificar",
+    upd_apply_btn: "Atualizar para v{ver}",
+    upd_open_gh_btn: "GitHub",
+    upd_notes_toggle: "Ver novidades",
+    upd_confirm: "Baixar e instalar o Project CORSA v{ver}?\n\nO launcher será reiniciado automaticamente. Seus saves e configurações serão preservados.",
     set_tab_advanced: "Avançado",
     set_adv_cm_h: "Auto-adaptação e Content Manager",
     set_adv_cm_sub: "Adapte automaticamente as categorias aos mods instalados no seu AC ou importe favoritos e notas 5★ do Content Manager.",
     set_adv_career_h: "Gerenciamento da Carreira",
     set_adv_career_sub: "Reinicia o save atual da carreira (um backup é mantido em career_save.json.old).",
     garage_year: "Ano",
+    garage_country: "País",
     garage_author: "Autor",
     garage_transfer_brand: "Transferir de marca",
     transfer_title: "Transferir carro para outra marca",
@@ -2457,8 +2538,9 @@ function topBar(strip, c, showBack, backTo, isEditor) {
     <button class="strip-btn ${tab === "garage" ? "on" : ""}" onclick="openGarage()">${esc(t("nav_garage"))}</button>
     <button class="strip-btn ${tab === "quick" ? "on" : "accent"}" onclick="openQuickRace()">${esc(t("nav_quick_race"))}</button>
   </span>` : "";
+  const updAvail = !!(typeof UPD !== "undefined" && UPD && UPD.available);
   return `<div class="pcbar"><i class="ln l1"></i><i class="ln l3"></i><i class="ln l2"></i><div class="pcl"><img class="pclogo-bars" src="${LOGO_BARS}" alt=""><img class="pclogo-project" src="${LOGO_PROJECT}" alt="Project"><img class="pclogo-corsa" src="${LOGO_CORSA}" alt="Corsa"></div>
-      <div class="grad"><div class="who"><b>${who}</b><span>${car}</span></div>${avatarHtml(c ? c.player : "?")}<button class="opt" id="gear" title="${esc(t("options_title"))}"><small>${esc(t("options"))}</small><span>⚙</span></button></div></div>
+      <div class="grad"><div class="who"><b>${who}</b><span>${car}</span></div>${avatarHtml(c ? c.player : "?")}<button class="opt ${updAvail ? "has-update" : ""}" id="gear" title="${esc(updAvail ? t("upd_badge_tip", { ver: UPD.latest_version }) : t("options_title"))}"><small>${esc(t("options"))}</small><span>⚙</span>${updAvail ? '<i class="upd-dot" aria-hidden="true"></i>' : ""}</button></div></div>
     <div class="pcstrip">${showBack ? `<button class="back" id="back" data-to="${backTo || "hub"}">‹ ${esc(backTo === "home" ? t("back_home") : c ? t("back_hub") : t("back_generic"))}</button>` : ""}<b>${esc(strip)}</b><span class="sp"></span>${quickNav}${showBack ? hints : ""}</div>`;
 }
 
@@ -3166,6 +3248,128 @@ function showOutcome(o) {
 }
 async function afterOutcome(done) { closeOverlay(); tab = done ? "offers" : "hub"; await refresh(); }
 
+/* ---------------------------------------------------------------- updater */
+let UPD = { current_version: "", state: "idle", available: false, latest_version: "", release_url: "", download_url: "", notes: "", error: "", checked_once: false };
+let updPollTimer = null;
+
+function syncUpdateBadge() {
+  const g = $("#gear");
+  if (!g) return;
+  const avail = !!(UPD && UPD.available);
+  g.classList.toggle("has-update", avail);
+  g.title = avail ? t("upd_badge_tip", { ver: UPD.latest_version }) : t("options_title");
+  let dot = g.querySelector(".upd-dot");
+  if (avail && !dot) {
+    dot = document.createElement("i");
+    dot.className = "upd-dot";
+    dot.setAttribute("aria-hidden", "true");
+    g.appendChild(dot);
+  } else if (!avail && dot) {
+    dot.remove();
+  }
+}
+
+function updateBoxInnerHtml() {
+  const u = UPD || {};
+  const cur = u.current_version || "0.789";
+  const latest = u.latest_version || "";
+  const st = u.state || "idle";
+  const busy = st === "checking" || st === "downloading" || st === "extracting" || st === "applying";
+  let stCls = "", stTxt = t("upd_idle", { ver: cur });
+  if (st === "checking") stTxt = t("upd_checking");
+  else if (st === "downloading") { stCls = "avail"; stTxt = t("upd_downloading", { ver: latest }); }
+  else if (st === "extracting") { stCls = "avail"; stTxt = t("upd_extracting"); }
+  else if (st === "applying") { stCls = "avail"; stTxt = t("upd_applying"); }
+  else if (st === "available") { stCls = "avail"; stTxt = t("upd_available", { ver: latest }); }
+  else if (st === "up_to_date") { stCls = "ok"; stTxt = t("upd_up_to_date", { ver: cur }); }
+  else if (st === "error") { stCls = "err"; stTxt = u.error || "Update check failed"; }
+
+  const canAuto = !!(u.available && u.download_url);
+  const notesHtml = u.available && u.notes
+    ? `<details class="upd-notes"><summary>${esc(t("upd_notes_toggle"))}</summary><pre>${esc(u.notes)}</pre></details>`
+    : "";
+  return `<div class="upd-head"><label>${esc(t("upd_h"))}</label><span class="upd-ver">v${esc(cur)}</span></div>
+    <div class="upd-st ${stCls}">${esc(stTxt)}</div>
+    <div class="upd-btns">
+      ${canAuto ? `<button type="button" class="btn" id="upd-apply" ${busy ? "disabled" : ""}>${esc(t("upd_apply_btn", { ver: latest }))}</button>` : ""}
+      <button type="button" class="btn ghost" id="upd-check" ${busy ? "disabled" : ""}>${esc(t(canAuto ? "upd_recheck_btn" : "upd_check_btn"))}</button>
+      <button type="button" class="btn ghost" id="upd-gh">${esc(t("upd_open_gh_btn"))}</button>
+    </div>${notesHtml}`;
+}
+
+function renderUpdateBox() {
+  syncUpdateBadge();
+  const box = $("#upd-box");
+  if (!box) return;
+  box.classList.toggle("avail", !!(UPD && UPD.available));
+  box.innerHTML = updateBoxInnerHtml();
+  const chk = $("#upd-check");
+  if (chk) chk.onclick = checkForUpdatesNow;
+  const app = $("#upd-apply");
+  if (app) app.onclick = applyUpdateNow;
+  const gh = $("#upd-gh");
+  if (gh) gh.onclick = () => post("/api/update/open-page", {}).catch(() => {});
+}
+
+async function fetchUpdateStatus() {
+  try {
+    UPD = await api("/api/update/status");
+    renderUpdateBox();
+  } catch (_) {}
+}
+
+async function checkForUpdatesNow() {
+  UPD = { ...UPD, state: "checking", error: "" };
+  renderUpdateBox();
+  try {
+    UPD = await post("/api/update/check", {});
+  } catch (e) {
+    UPD = { ...UPD, state: "error", error: e.message };
+  }
+  renderUpdateBox();
+}
+
+async function applyUpdateNow() {
+  if (!UPD || !UPD.available || !UPD.download_url) return;
+  if (!confirm(t("upd_confirm", { ver: UPD.latest_version }))) return;
+  UPD = { ...UPD, state: "downloading", error: "" };
+  renderUpdateBox();
+  try {
+    UPD = await post("/api/update/apply", {});
+    renderUpdateBox();
+    if (updPollTimer) clearInterval(updPollTimer);
+    updPollTimer = setInterval(async () => {
+      try {
+        UPD = await api("/api/update/status");
+        renderUpdateBox();
+        if (!["downloading", "extracting", "applying"].includes(UPD.state)) {
+          clearInterval(updPollTimer);
+          updPollTimer = null;
+        }
+      } catch (_) {
+        // Server exited while the swap helper restarts the updated executable
+        clearInterval(updPollTimer);
+        updPollTimer = null;
+      }
+    }, 450);
+  } catch (e) {
+    UPD = { ...UPD, state: "error", error: e.message };
+    renderUpdateBox();
+  }
+}
+
+function pollUpdateStartup() {
+  let tries = 0;
+  const step = async () => {
+    await fetchUpdateStatus();
+    tries++;
+    if ((!UPD.checked_once || UPD.state === "idle" || UPD.state === "checking") && tries < 10) {
+      setTimeout(step, 1500);
+    }
+  };
+  setTimeout(step, 900);
+}
+
 /* ---------------------------------------------------------------- settings */
 function overlayWide(html) { const o = $("#overlay"); o.innerHTML = `<div class="modal wide">${html}</div>`; o.classList.remove("hidden"); }
 let settingsTab = "general";
@@ -3188,7 +3392,10 @@ async function settingsModal(forceTab) {
 
   if (!isAdv) {
     overlayWide(`${headHtml}
-      <div class="field"><label>${esc(t("language_h"))}</label><div class="sub" style="margin-bottom:6px">${esc(t("language_sub"))}</div>${langPickerHtml()}</div>
+      <div class="set-top-row">
+        <div class="field" style="margin:0"><label>${esc(t("language_h"))}</label><div class="sub" style="margin-bottom:6px">${esc(t("language_sub"))}</div>${langPickerHtml()}</div>
+        <div class="upd-box ${UPD && UPD.available ? "avail" : ""}" id="upd-box">${updateBoxInnerHtml()}</div>
+      </div>
       <div class="set-h" style="margin-top:16px">${esc(t("folders_h"))}</div>
       <div class="field"><label>${esc(t("ac_install_folder"))}</label><div class="rowf"><input id="s-ac" value="${esc(S.ac)}"><button class="btn ghost" id="b-ac">${esc(t("browse"))}</button></div><div id="st-ac" class="sub"></div></div>
       <div id="detected"></div>
@@ -3207,6 +3414,8 @@ async function settingsModal(forceTab) {
       <div class="sub" style="margin-bottom:10px">${esc(t("troubleshooting_sub"))}</div>
       <div class="row" style="justify-content:flex-start;margin:0"><button class="btn ghost" onclick="retryApply()">${esc(t("score_last_result"))}</button><button class="btn ghost" onclick="quitApp()">${esc(t("quit_app"))}</button><span style="flex:1"></span><button class="btn ghost" onclick="closeOverlay()">${esc(t("close_btn"))}</button></div>`);
     $("#b-val").onclick = runValidate;
+    renderUpdateBox();
+    fetchUpdateStatus();
     await bindFolders();
   } else {
     overlayWide(`${headHtml}
@@ -3419,8 +3628,125 @@ const bwTabs = (list, cur) => `<div class="bw-tabs">${list.map(([k, l]) => `<but
 
 /* ---- track browser (Content Manager style: 50/50 split, GT categories, CM sort) ---- */
 let tb = null;
+const COUNTRY_PT = {
+  "albania": "Albânia",
+  "algeria": "Argélia",
+  "andorra": "Andorra",
+  "argentina": "Argentina",
+  "armenia": "Armênia",
+  "australia": "Austrália",
+  "austria": "Áustria",
+  "azerbaijan": "Azerbaijão",
+  "bahrain": "Bahrein",
+  "belarus": "Bielorrússia",
+  "belgium": "Bélgica",
+  "bolivia": "Bolívia",
+  "bosnia and herzegovina": "Bósnia e Herzegovina",
+  "brazil": "Brasil",
+  "bulgaria": "Bulgária",
+  "canada": "Canadá",
+  "cayman islands": "Ilhas Cayman",
+  "chile": "Chile",
+  "china": "China",
+  "colombia": "Colômbia",
+  "costa rica": "Costa Rica",
+  "croatia": "Croácia",
+  "cuba": "Cuba",
+  "cyprus": "Chipre",
+  "czech republic": "República Tcheca",
+  "czech rep.": "República Tcheca",
+  "czechia": "República Tcheca",
+  "denmark": "Dinamarca",
+  "ecuador": "Equador",
+  "egypt": "Egito",
+  "el salvador": "El Salvador",
+  "england": "Inglaterra",
+  "estonia": "Estônia",
+  "finland": "Finlândia",
+  "france": "França",
+  "georgia": "Geórgia",
+  "germany": "Alemanha",
+  "great britain": "Reino Unido",
+  "united kingdom": "Reino Unido",
+  "uk": "Reino Unido",
+  "greece": "Grécia",
+  "hong kong": "Hong Kong",
+  "hungary": "Hungria",
+  "iceland": "Islândia",
+  "india": "Índia",
+  "indonesia": "Indonésia",
+  "iran": "Irã",
+  "ireland": "Irlanda",
+  "israel": "Israel",
+  "italy": "Itália",
+  "jamaica": "Jamaica",
+  "japan": "Japão",
+  "kazakhstan": "Cazaquistão",
+  "kenya": "Quênia",
+  "korea": "Coreia do Sul",
+  "south korea": "Coreia do Sul",
+  "kuwait": "Kuwait",
+  "latvia": "Letônia",
+  "lebanon": "Líbano",
+  "liechtenstein": "Liechtenstein",
+  "lithuania": "Lituânia",
+  "luxembourg": "Luxemburgo",
+  "malaysia": "Malásia",
+  "malta": "Malta",
+  "mexico": "México",
+  "monaco": "Mônaco",
+  "morocco": "Marrocos",
+  "netherlands": "Países Baixos",
+  "holland": "Países Baixos",
+  "new zealand": "Nova Zelândia",
+  "nigeria": "Nigéria",
+  "norway": "Noruega",
+  "oman": "Omã",
+  "pakistan": "Paquistão",
+  "panama": "Panamá",
+  "paraguay": "Paraguai",
+  "peru": "Peru",
+  "philippines": "Filipinas",
+  "poland": "Polônia",
+  "portugal": "Portugal",
+  "puerto rico": "Porto Rico",
+  "qatar": "Catar",
+  "romania": "Romênia",
+  "russia": "Rússia",
+  "san marino": "San Marino",
+  "saudi arabia": "Arábia Saudita",
+  "scotland": "Escócia",
+  "serbia": "Sérvia",
+  "singapore": "Singapura",
+  "slovakia": "Eslováquia",
+  "slovenia": "Eslovênia",
+  "south africa": "África do Sul",
+  "spain": "Espanha",
+  "sweden": "Suécia",
+  "switzerland": "Suíça",
+  "taiwan": "Taiwan",
+  "thailand": "Tailândia",
+  "tunisia": "Tunísia",
+  "turkey": "Turquia",
+  "ukraine": "Ucrânia",
+  "united arab emirates": "Emirados Árabes Unidos",
+  "united arab emirate": "Emirados Árabes Unidos",
+  "uae": "Emirados Árabes Unidos",
+  "united states": "Estados Unidos",
+  "usa": "Estados Unidos",
+  "us": "Estados Unidos",
+  "uruguay": "Uruguai",
+  "venezuela": "Venezuela",
+  "vietnam": "Vietnã",
+  "wales": "País de Gales",
+};
+function translateCountry(c) {
+  const s = String(c || "").trim();
+  if (!s || LANG !== "pt-BR") return s;
+  return COUNTRY_PT[s.toLowerCase()] || s;
+}
 const isNoLocation = (c) => !c || c === "No Location" || c === "N/A";
-const displayCountry = (c) => (isNoLocation(c) ? t("country_no_location") : c);
+const displayCountry = (c) => (isNoLocation(c) ? t("country_no_location") : translateCountry(c));
 const GT_TRACK_CATS = [
   { id: "world", labelKey: "cat_world", subKey: "cat_world_sub", color: "#e63946" },
   { id: "original", labelKey: "cat_original", subKey: "cat_original_sub", color: "#3a86ff" },
@@ -3474,7 +3800,7 @@ async function pickTrack(done, initial) {
     done,
   };
   if (ctx && typeof ctx.mode === "string") {
-    const validModes = ["countries", "categories", "favorites", "tags", "all", "cat_world", "cat_original", "cat_city", "cat_rally", "cat_freeroam"];
+    const validModes = ["countries", "categories", "favorites", "tags", "all", "new", "cat_world", "cat_original", "cat_city", "cat_rally", "cat_freeroam"];
     const needsFilter = ctx.mode === "countries" || ctx.mode === "categories" || ctx.mode === "tags";
     if (validModes.includes(ctx.mode) && (!needsFilter || ctx.filter !== null)) {
       tb.mode = ctx.mode;
@@ -3515,8 +3841,9 @@ function tbFiltered() {
   const q = tb.search.trim().toLowerCase();
   const favs = new Set((S && S.favorite_tracks) || []);
   const directCat = tb.mode.startsWith("cat_") ? tb.mode.slice(4) : null;
-  return tb.tracks.filter((tr) => {
+  const list = tb.tracks.filter((tr) => {
     if (tb.mode === "favorites" && !favs.has(tr.id)) return false;
+    if (tb.mode === "new" && !tr.is_new) return false;
     if (directCat && (tr.category || "world") !== directCat) return false;
     if (tb.filter !== null) {
       if (tb.mode === "countries" && tr.country !== tb.filter) return false;
@@ -3527,6 +3854,10 @@ function tbFiltered() {
     const hay = `${tr.name} ${tr.id} ${tr.city} ${tr.country} ${displayCountry(tr.country)} ${tr.author || ""} ${(tr.tags || []).join(" ")}`.toLowerCase();
     return hay.includes(q);
   });
+  if (tb.mode === "new") {
+    list.sort((a, b) => ((b.created_ts || 0) - (a.created_ts || 0)) || cmCmp(a.name, b.name));
+  }
+  return list;
 }
 function tbDetHtml() {
   const { tr, lay } = tbSelected();
@@ -3613,7 +3944,7 @@ function tbRightListHtml() {
       <button type="button" class="tb-card-fav ${isFav ? "on" : ""}" data-tb-fav="${esc(tr.id)}" title="${esc(t(isFav ? "ctx_fav_rem" : "ctx_fav_add"))}">${isFav ? "★" : "☆"}</button>
       <div class="tb-card-bar">${flagImg}<b>${esc(tr.name)}</b>${tr.layouts.length > 1 ? `<span class="cnt">(${tr.layouts.length})</span>` : ""}</div>
     </div>`;
-  }).join("")}</div>` : `<div class="sub" style="padding:18px">${esc(tb.mode === "favorites" ? t("no_fav_tracks") : t("no_tracks_match"))}</div>`;
+  }).join("")}</div>` : `<div class="sub" style="padding:18px">${esc(tb.mode === "favorites" ? t("no_fav_tracks") : tb.mode === "new" ? t("no_new_tracks") : t("no_tracks_match"))}</div>`;
   if (rows.length > 600) h += `<div class="sub" style="padding:10px">${esc(t("more_refine", { n: rows.length - 600 }))}</div>`;
   return h;
 }
@@ -3625,6 +3956,7 @@ function tbScrollSelectedIntoView() {
 }
 function renderTrackBrowser() {
   const favCnt = ((S && S.favorite_tracks) || []).length;
+  const newCnt = tb.tracks.filter((tr) => tr.is_new).length;
   const backKey = tb.mode === "countries" ? "tb_back_countries" : tb.mode === "categories" ? "tb_back_categories" : "tb_back_tags";
   const filterTitle = tb.mode === "countries" ? displayCountry(tb.filter) : tb.mode === "categories" ? displayTrackCat(tb.filter) : tb.filter;
   const filterBar = tb.filter !== null
@@ -3639,6 +3971,7 @@ function renderTrackBrowser() {
     ["favorites", `${t("tab_favorites")} (${favCnt})`],
     ["tags", t("tab_tags")],
     ["all", t("tab_all")],
+    ["new", `${t("tab_new")} (${newCnt})`],
   ];
   const catTabBtns = GT_TRACK_CATS.map((c) => {
     const key = `cat_${c.id}`;
@@ -4357,7 +4690,7 @@ const G = {
 };
 
 const isUnknownBrandCountry = (c) => !c || c === "N/A" || c === "No Location" || c === "Unknown";
-const displayBrandCountry = (c) => (isUnknownBrandCountry(c) ? t("garage_country_unknown") : c);
+const displayBrandCountry = (c) => (isUnknownBrandCountry(c) ? t("garage_country_unknown") : translateCountry(c));
 
 async function openGarage(optsCfg) {
   G.pickMode = !!(optsCfg && optsCfg.pickForQuick);
@@ -4937,7 +5270,8 @@ void main() {
     const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
     lastTs = ts;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Render with 1.5x supersampling floor on 1080p displays (clamped to 2x) for razor-smooth car edges
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
     const wr = wrapEl.getBoundingClientRect();
     const cw = Math.max(2, Math.round(wr.width * dpr));
     const ch = Math.max(2, Math.round(wr.height * dpr));
@@ -5243,7 +5577,7 @@ function garageScreen() {
     brandBanner = `<div class="gt-brand-banner" data-ctx-brand="${esc(G.brand)}">
       <img class="gt-bb-logo" src="${brandBadgeUrl(G.brand, badgeCarId)}" onerror="this.remove()">
       <b class="gt-bb-name">${esc(G.brand)}</b>
-      ${brandCountry ? `<span class="gt-bb-sep"></span><img class="gt-bb-flag" src="${flagUrl(brandCountry)}" onerror="this.remove()"><span class="gt-bb-country">${esc(brandCountry)}</span>` : ""}
+      ${brandCountry ? `<span class="gt-bb-sep"></span><img class="gt-bb-flag" src="${flagUrl(brandCountry)}" onerror="this.remove()"><span class="gt-bb-country">${esc(displayBrandCountry(brandCountry))}</span>` : ""}
       <span class="sub" style="margin-left:auto;font-variant-numeric:tabular-nums"><b style="color:#fff">${carIdx + 1}</b> / ${list.length}</span>
     </div>`;
   } else if (G.mode === "pinned" && G.pin !== null) {
@@ -5273,6 +5607,10 @@ function garageScreen() {
         <div id="gt-3d-host"></div>
         <img id="gt-main-img" src="${carImg(sel.id, curSkin.id)}" ${hide}>
         <span class="gt-skin-pill">${esc(curSkin.name)}</span>
+        ${use3d ? (() => {
+          const pz = SHOWROOM.isPaused();
+          return `<button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="gt-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button>`;
+        })() : ""}
         <span class="gt-3d-hint" id="gt-3d-hint">${esc(locked2d ? t("showroom_locked_2d_hint") : use3d ? t("showroom_loading") : t("garage_stage_2d"))}</span>
       </div>
       <div class="gt-info" data-ctx-car="${esc(sel.id)}" data-ctx-skin="${esc(curSkin.id)}">
@@ -5293,7 +5631,7 @@ function garageScreen() {
             <div class="sub" style="text-transform:uppercase;letter-spacing:.12em">${esc(t("garage_skins_h", { n: skins.length }))}</div>
             ${skins.length > 1 ? `<button type="button" class="gt-pin-btn ${isPinnedCur ? "on" : ""}" id="gt-pin-skin">${esc(isPinnedCur ? t("skin_is_cover") : t("skin_set_cover"))}</button>` : ""}
           </div>
-          <div class="gt-skins-row" id="gt-skins-row">${skins.map((sk) => `
+          <div class="gt-skins-row ${skins.length > 6 ? "rows2" : ""}" id="gt-skins-row">${skins.map((sk) => `
             <button class="gt-skin ${sk.id === curSkin.id ? "on" : ""}" data-gtskin="${esc(sk.id)}" data-ctx-car="${esc(sel.id)}" data-ctx-skin="${esc(sk.id)}" title="${esc(sk.name)}" draggable="false">
               ${pinnedSkin === sk.id ? `<span class="capabadge">${esc(t("skin_cover_badge"))}</span>` : ""}
               <img src="${carImg(sel.id, sk.id)}" loading="lazy" draggable="false" ${hide}>
@@ -5302,7 +5640,23 @@ function garageScreen() {
         </div>
         <div class="gt-meta-row">
           <div class="gt-meta-box"><b>${sel.year ? esc(sel.year) : "–"}</b><span>${esc(t("garage_year"))}</span></div>
-          <div class="gt-meta-box" title="${esc(sel.author || "")}"><b>${sel.author ? esc(sel.author) : "–"}</b><span>${esc(t("garage_author"))}</span></div>
+          ${(() => {
+            let ct = (sel.country || "").trim();
+            if (isUnknownBrandCountry(ct) && sel.brand) {
+              const cc = new Map();
+              for (const c of garageVisibleCars()) {
+                if ((c.brand || "") !== sel.brand) continue;
+                const x = (c.country || "").trim();
+                if (!isUnknownBrandCountry(x)) cc.set(x, (cc.get(x) || 0) + 1);
+              }
+              let best = 0;
+              for (const [k, v] of cc.entries()) { if (v > best) { best = v; ct = k; } }
+            }
+            const known = !isUnknownBrandCountry(ct);
+            const label = known ? translateCountry(ct) : "–";
+            return `<div class="gt-meta-box" title="${esc(known ? label : "")}"><b>${known ? `<img class="gt-meta-flag" src="${flagUrl(ct)}" onerror="this.remove()">` : ""}<span class="gt-meta-txt">${esc(label)}</span></b><span>${esc(t("garage_country"))}</span></div>`;
+          })()}
+          <div class="gt-meta-box" title="${esc(sel.author || "")}"><b><span class="gt-meta-txt">${sel.author ? esc(sel.author) : "–"}</span></b><span>${esc(t("garage_author"))}</span></div>
         </div>
         <div class="gt-actions">
           <button class="btn" id="gt-race-this">${esc(G.pickMode ? t("garage_select_for_qr") : t("garage_race_this"))}</button>
@@ -5554,8 +5908,43 @@ function wireGarage() {
       openQuickRace();
     };
   }
+  if (G._layoutRo) { try { G._layoutRo.disconnect(); } catch (_) {} G._layoutRo = null; }
   const skinsRow = $("#gt-skins-row");
+  const layoutSkinsRow = () => {
+    if (!skinsRow) return;
+    const cnt = skinsRow.children.length;
+    const cs = getComputedStyle(skinsRow);
+    const minW = parseFloat(cs.getPropertyValue("--skin-min-w")) || 74;
+    const maxW = parseFloat(cs.getPropertyValue("--skin-max-w")) || 104;
+    const gap = parseFloat(cs.columnGap || cs.gap) || 6;
+    const rowW = skinsRow.clientWidth || 360;
+    const visCols = Math.max(1, Math.floor((rowW + gap) / (minW + gap)));
+    const exactW = Math.min(maxW, Math.max(minW, (rowW - (visCols - 1) * gap) / visCols));
+    skinsRow.classList.remove("rows2", "grid-fit", "grid-scroll");
+    skinsRow.style.removeProperty("--skin-cols");
+    skinsRow.style.removeProperty("--skin-col-w");
+    if (cnt > visCols) {
+      skinsRow.classList.add("rows2");
+      if (cnt <= visCols * 2) {
+        // Fits completely in 2 rows without horizontal scroll -> fill 100% of row width evenly
+        skinsRow.classList.add("grid-fit");
+        skinsRow.style.setProperty("--skin-cols", String(visCols));
+      } else {
+        // Needs horizontal scroll -> pack evenly into 2 rows using exact viewport-fitting column width
+        const cols = Math.ceil(cnt / 2);
+        skinsRow.classList.add("grid-scroll");
+        skinsRow.style.setProperty("--skin-cols", String(cols));
+        skinsRow.style.setProperty("--skin-col-w", `${exactW.toFixed(2)}px`);
+      }
+    } else if (cnt > 0) {
+      // Single row: use exact comfortable width so items look crisp without stretching 1 skin full-width
+      skinsRow.classList.add("grid-scroll");
+      skinsRow.style.setProperty("--skin-cols", String(cnt));
+      skinsRow.style.setProperty("--skin-col-w", `${exactW.toFixed(2)}px`);
+    }
+  };
   if (skinsRow) {
+    layoutSkinsRow();
     if (G.skinsScrollCarId === G.carId) {
       skinsRow.scrollLeft = G.skinsScrollLeft || 0;
     } else {
@@ -5578,54 +5967,92 @@ function wireGarage() {
     const favs = new Set((S && S.favorites) || []);
     const ratings = (S && S.car_ratings) || {};
     const rows = (S && S.garage_strip_rows === 2) ? 2 : 1;
-    const CARD_W = rows === 2 ? 196 : 210;
+    const MIN_CARD_W = rows === 2 ? 168 : 184;
+    const MAX_CARD_W = rows === 2 ? 228 : 244;
     const CARD_GAP = rows === 2 ? 8 : 10;
-    const CARD_STEP = CARD_W + CARD_GAP;
     const ROW_STEP = 104;
-    const totalCols = rows === 2 ? Math.ceil(list.length / 2) : list.length;
-    let lastStart = -1, lastEnd = -1;
+    let cardW = rows === 2 ? 196 : 210;
+    let cardStep = cardW + CARD_GAP;
+    let rowCols = list.length;
+    let totalCols = list.length;
+    let lastStartCol = -1, lastEndCol = -1, lastRowCols = -1, lastCardW = -1;
+
+    const computeStripCols = () => {
+      const viewW = strip.clientWidth || window.innerWidth || 1200;
+      const visCols = Math.max(1, Math.floor((viewW + CARD_GAP) / (MIN_CARD_W + CARD_GAP)));
+      cardW = Math.min(MAX_CARD_W, Math.max(MIN_CARD_W, Math.floor((viewW - (visCols - 1) * CARD_GAP) / visCols)));
+      cardStep = cardW + CARD_GAP;
+      if (rows === 2) {
+        rowCols = Math.max(visCols, Math.ceil(list.length / 2));
+        totalCols = Math.min(list.length, rowCols);
+      } else {
+        rowCols = list.length;
+        totalCols = list.length;
+      }
+      track.style.width = `${Math.max(cardW, totalCols * cardStep - CARD_GAP)}px`;
+      return viewW;
+    };
+
+    const cardHtml = (c, col, row) => {
+      const cr = ratings[c.id] || 0;
+      const hbadge = G.mode === "hidden" ? (c.is_traffic ? t("garage_traffic_badge") : t("garage_hidden_badge")) : "";
+      const coverSk = primarySkinOf(c);
+      return `<button class="gt-card ${c.id === G.carId ? "on" : ""}" style="left:${col * cardStep}px;top:${2 + row * ROW_STEP}px;width:${cardW}px" data-gtcar="${esc(c.id)}" data-ctx-car="${esc(c.id)}" data-ctx-skin="${esc(coverSk)}" draggable="false">
+        ${cr ? `<span class="ratemark">${cr}★</span>` : ""}
+        ${favs.has(c.id) ? '<span class="favmark">★</span>' : ""}
+        ${hbadge ? `<span class="hidmark">${esc(hbadge)}</span>` : ""}
+        <img src="${carImg(c.id, coverSk)}" loading="lazy" draggable="false" ${hide}>
+        <div class="meta"><b>${esc(c.name)}</b><span>${esc(c.brand || "")}${c.bhp ? " · " + Math.round(c.bhp) + " cv" : ""}</span></div>
+      </button>`;
+    };
 
     const renderStripWindow = (force) => {
-      const viewW = strip.clientWidth || window.innerWidth || 1200;
+      const viewW = computeStripCols();
       const left = strip.scrollLeft;
-      const startCol = Math.max(0, Math.floor(left / CARD_STEP) - 6);
-      const endCol = Math.min(totalCols, Math.ceil((left + viewW) / CARD_STEP) + 6);
-      const start = startCol * rows;
-      const end = Math.min(list.length, endCol * rows);
-      if (!force && start === lastStart && end === lastEnd) return;
-      lastStart = start;
-      lastEnd = end;
+      const startCol = Math.max(0, Math.floor(left / cardStep) - 6);
+      const endCol = Math.min(totalCols, Math.ceil((left + viewW) / cardStep) + 6);
+      if (!force && startCol === lastStartCol && endCol === lastEndCol && rowCols === lastRowCols && cardW === lastCardW) return;
+      lastStartCol = startCol;
+      lastEndCol = endCol;
+      lastRowCols = rowCols;
+      lastCardW = cardW;
       let html = "";
-      for (let i = start; i < end; i++) {
-        const c = list[i];
-        const col = rows === 2 ? Math.floor(i / 2) : i;
-        const row = rows === 2 ? (i % 2) : 0;
-        const cr = ratings[c.id] || 0;
-        const hbadge = G.mode === "hidden" ? (c.is_traffic ? t("garage_traffic_badge") : t("garage_hidden_badge")) : "";
-        const coverSk = primarySkinOf(c);
-        html += `<button class="gt-card ${c.id === G.carId ? "on" : ""}" style="left:${col * CARD_STEP}px;top:${2 + row * ROW_STEP}px" data-gtcar="${esc(c.id)}" data-ctx-car="${esc(c.id)}" data-ctx-skin="${esc(coverSk)}" draggable="false">
-          ${cr ? `<span class="ratemark">${cr}★</span>` : ""}
-          ${favs.has(c.id) ? '<span class="favmark">★</span>' : ""}
-          ${hbadge ? `<span class="hidmark">${esc(hbadge)}</span>` : ""}
-          <img src="${carImg(c.id, coverSk)}" loading="lazy" draggable="false" ${hide}>
-          <div class="meta"><b>${esc(c.name)}</b><span>${esc(c.brand || "")}${c.bhp ? " · " + Math.round(c.bhp) + " cv" : ""}</span></div>
-        </button>`;
+      if (rows === 2) {
+        for (let col = startCol; col < endCol; col++) {
+          if (col < list.length) html += cardHtml(list[col], col, 0);
+          const idx2 = rowCols + col;
+          if (idx2 < list.length) html += cardHtml(list[idx2], col, 1);
+        }
+      } else {
+        for (let col = startCol; col < endCol; col++) {
+          if (col < list.length) html += cardHtml(list[col], col, 0);
+        }
       }
       track.innerHTML = html;
     };
 
+    const initViewW = computeStripCols();
     if (G.stripAutoScroll) {
       const idx = Math.max(0, list.findIndex((c) => c.id === G.carId));
-      const col = rows === 2 ? Math.floor(idx / 2) : idx;
-      const viewW = strip.clientWidth || window.innerWidth || 1200;
-      const maxLeft = Math.max(0, totalCols * CARD_STEP - CARD_GAP - viewW);
-      strip.scrollLeft = Math.max(0, Math.min(maxLeft, col * CARD_STEP - (viewW - CARD_W) / 2));
+      const col = rows === 2 ? (idx < rowCols ? idx : idx - rowCols) : idx;
+      const maxLeft = Math.max(0, totalCols * cardStep - CARD_GAP - initViewW);
+      strip.scrollLeft = Math.max(0, Math.min(maxLeft, col * cardStep - (initViewW - cardW) / 2));
       G.stripScrollLeft = strip.scrollLeft;
       G.stripAutoScroll = false;
     } else {
       strip.scrollLeft = G.stripScrollLeft || 0;
     }
     renderStripWindow(true);
+
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => {
+        layoutSkinsRow();
+        renderStripWindow(false);
+      });
+      ro.observe(strip);
+      if (skinsRow) ro.observe(skinsRow);
+      G._layoutRo = ro;
+    }
 
     strip.addEventListener("click", async (e) => {
       const b = e.target.closest && e.target.closest("[data-gtcar]");
@@ -5677,6 +6104,8 @@ function wireGarage() {
       document.querySelectorAll("[data-sr-preset]").forEach((x) => x.classList.toggle("on", x === btn));
     };
   });
+  const ppBtn = $("#gt-3d-playpause");
+  if (ppBtn) ppBtn.onclick = (e) => { e.stopPropagation(); SHOWROOM.togglePause(); syncShowroomPauseButtons(); };
   const cbtn = $("#gt-content-btn");
   if (cbtn) cbtn.onclick = () => openCarContentModal(G.carId, G.skinId || "");
   const tbtn = $("#gt-transfer-btn");
@@ -5803,6 +6232,10 @@ async function openCarContentModal(carId, skinId, ctxOpts) {
               <div id="cd-3d-host"></div>
               <img class="cm-det-img" src="${carImg(carId, curSkin)}" ${hide}>
               ${skinObj.name ? `<span class="gt-skin-pill">${esc(skinObj.name)}</span>` : ""}
+              ${mode3d ? (() => {
+                const pz = SHOWROOM.isPaused();
+                return `<button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="cd-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button>`;
+              })() : ""}
               <span class="gt-3d-hint" id="cd-3d-hint">${esc(mode3d ? t("showroom_loading") : t("garage_stage_2d"))}</span>
             </div>
             <div class="cm-chart" style="margin-top:12px">
@@ -5853,9 +6286,10 @@ async function openCarContentModal(carId, skinId, ctxOpts) {
         </div>
       `);
 
-      const b3 = $("#cd-mode-3d"), b2 = $("#cd-mode-2d");
+      const b3 = $("#cd-mode-3d"), b2 = $("#cd-mode-2d"), cdPp = $("#cd-3d-playpause");
       if (b3) b3.onclick = () => { DET_3D_PREF = true; mode3d = true; renderDetModal(); };
       if (b2) b2.onclick = () => { DET_3D_PREF = false; mode3d = false; SHOWROOM.pause(); renderDetModal(); };
+      if (cdPp) cdPp.onclick = (e) => { e.stopPropagation(); SHOWROOM.togglePause(); syncShowroomPauseButtons(); };
       const sp = $("#cd-sk-prev"), sn = $("#cd-sk-next");
       if (sp) sp.onclick = () => { if (skinIdx > 0) { curSkin = skins[skinIdx - 1].id; renderDetModal(); } };
       if (sn) sn.onclick = () => { if (skinIdx < skins.length - 1) { curSkin = skins[skinIdx + 1].id; renderDetModal(); } };
@@ -6450,6 +6884,7 @@ document.addEventListener("click", async (e) => {
       await rateCar(carId, +btn.dataset.val);
     } else if (act === "pause3d") {
       SHOWROOM.togglePause();
+      syncShowroomPauseButtons();
     } else if (act === "fav") {
       const r = await post("/api/favorites", { id: carId });
       if (S) S.favorites = r.favorites || [];
@@ -6517,17 +6952,18 @@ async function toggleShowroom3D(enabled) {
 const SHOWROOM = (() => {
   let canvas = null, gl = null, extS3tc = null, extBptc = null, extAniso = null, maxAniso = 1;
   let useFloatHdr = false;
-  let progCar = null, progFloor = null, progShadow = null, progBg = null, progBloom = null, progBlur = null, progPost = null;
+  let progCar = null, progFloor = null, progShadow = null, progBg = null, progBloom = null, progBlur = null, progPost = null, progFxaa = null;
   let floorVao = null, floorBuf = null, emptyVao = null;
   let whiteTex = null;
   // Shadow map (2048x2048 soft PCF, rendered once per car / lighting preset)
   const SHADOW_SIZE = 2048;
   let shadowFbo = null, shadowTex = null, shadowDirty = true;
   let lightVP = new Float32Array(16);
-  // Offscreen HDR MSAA + resolve + half-res bloom ping-pong FBOs
+  // Offscreen HDR MSAA + resolve + half-res bloom ping-pong + post-tonemap LDR (for FXAA) FBOs
   let rtW = 0, rtH = 0, rtMsaa = false;
   let hdrMsaaFbo = null, hdrMsaaColorRb = null, hdrMsaaDepthRb = null;
   let hdrResFbo = null, hdrColorTex = null, hdrDirectDepthRb = null;
+  let ldrFbo = null, ldrColorTex = null;
   let bloomW = 0, bloomH = 0;
   let bloomFboA = null, bloomTexA = null, bloomFboB = null, bloomTexB = null;
   let carMeshes = [], carMats = [], carTextures = new Map(), carBbox = null;
@@ -6828,7 +7264,8 @@ void main() {
   if (uMirror < 0.0 && vWPos.y > 0.015) discard;
 
   vec2 baseUv = vUv * uUvMult;
-  vec4 tex = uHasTex > 0.5 ? texture(uTex, baseUv) : vec4(0.72, 0.74, 0.78, 1.0);
+  // DirectX 11 / Assetto Corsa samples missing or 0-byte diffuse textures as black (not white)
+  vec4 tex = uHasTex > 0.5 ? texture(uTex, baseUv) : vec4(0.025, 0.025, 0.028, 1.0);
   if (uAlphaTest > 0.5) {
     float aRef = uAlphaRef > 0.02 ? uAlphaRef : 0.45;
     if (tex.a < aRef) discard;
@@ -6845,6 +7282,11 @@ void main() {
   bool isFront = uMirror < 0.0 ? !gl_FrontFacing : gl_FrontFacing;
   vec3 N = normalize(isFront ? vWNorm : -vWNorm);
   if (uHasNorm > 0.5) N = perturbNormal(N, baseUv);
+  // Tokuyoshi-Kaplanyan Geometric Specular Anti-Aliasing: kills sub-pixel shimmering on panel seams & bevels
+  vec3 dndu = dFdx(N);
+  vec3 dndv = dFdy(N);
+  float specAA = clamp(max(dot(dndu, dndu), dot(dndv, dndv)) * 0.48, 0.0, 0.26);
+  float seamDamp = 1.0 - smoothstep(0.015, 0.18, specAA) * 0.45;
   vec3 V = normalize(uCamPos - vWPos);
   float NdotV = max(dot(N, V), 0.001);
   vec3 R = reflect(-V, N);
@@ -6908,16 +7350,17 @@ void main() {
     float specMask = uHasMaps > 0.5 ? clamp(maps.r * 1.18, 0.10, 1.0) : 0.82;
     float gloss = uHasMaps > 0.5 ? clamp(maps.g, 0.22, 0.98) : clamp(log2(max(uSpecExp, 2.0)) / 8.0, 0.55, 0.94);
     float reflMask = uHasMaps > 0.5 ? clamp(maps.b, 0.12, 1.0) : clamp(uFresnel, 0.48, 0.98);
-    float baseRough = clamp(1.0 - gloss * 0.78, 0.14, 0.64);
+    float baseRough = clamp(sqrt(pow(clamp(1.0 - gloss * 0.78, 0.14, 0.64), 2.0) + specAA * 0.70), 0.14, 0.80);
     float metallic = clamp((detFlake * 0.55 + specMask * 0.42) * reflMask, 0.10, 0.76);
 
     vec3 F0base = mix(vec3(0.04), albedo, metallic);
     vec3 Fbase = fresnelSchlick(NdotV, F0base);
 
-    float coatStrength = clamp(reflMask * 1.05 + 0.20, 0.28, 1.0);
-    float coatRough = mix(0.11, 0.018, gloss) * mix(1.0, 0.52, clamp(uExtraSharp, 0.0, 1.0));
+    float coatStrength = clamp(reflMask * 1.05 + 0.20, 0.28, 1.0) * seamDamp;
+    float rawCoatRough = mix(0.11, 0.024, gloss) * mix(1.0, 0.56, clamp(uExtraSharp, 0.0, 1.0));
+    float coatRough = clamp(sqrt(rawCoatRough * rawCoatRough + specAA), 0.024, 0.62);
     float fExp = clamp(uFresnelExp, 2.2, 6.5);
-    float Fcoat = mix(clamp(uFresnelC * 0.35 + 0.055, 0.055, 0.24), clamp(uFresnel * 0.95 + 0.28, 0.68, 0.98), pow(1.0 - NdotV, fExp));
+    float Fcoat = mix(clamp(uFresnelC * 0.35 + 0.055, 0.055, 0.24), clamp(uFresnel * 0.95 + 0.28, 0.68, 0.98), pow(1.0 - NdotV, fExp)) * seamDamp;
 
     vec3 kD = (1.0 - Fcoat * 0.72) * (vec3(1.0) - Fbase * 0.55) * (1.0 - metallic * 0.48);
 
@@ -6931,7 +7374,7 @@ void main() {
     float sCoat3 = D_GGX(max(dot(N, H3), 0.0), max(0.022, coatRough)) * G_Smith(NdotV, NdotL3, max(0.022, coatRough)) / (4.0 * NdotV + 0.04);
     vec3 specCoat = (C1 * sCoat1 * 0.40 + C2 * sCoat2 * 0.14 + C3 * sCoat3 * 0.24) * coatStrength;
     if (uSunSpec > 0.05) {
-      specCoat += C1 * pow(max(dot(N, H1), 0.0), clamp(uSunSpecExp, 48.0, 480.0)) * min(uSunSpec, 8.0) * 0.22 * NdotL1 * shadow;
+      specCoat += C1 * pow(max(dot(N, H1), 0.0), clamp(uSunSpecExp * mix(1.0, 0.22, specAA * 3.5), 24.0, 480.0)) * min(uSunSpec, 8.0) * 0.22 * NdotL1 * shadow * seamDamp;
     }
 
     float coloredAmt = clamp(max(uColoredRefl, uReflMode >= 1.5 ? 0.32 : 0.0), 0.0, 1.0);
@@ -6941,29 +7384,33 @@ void main() {
     lit = diffLit * kD + baseSpec + baseEnv + specCoat * reflTint + coatEnv;
   } else if (uMatKind < 1.5) {
     // Crystal-Clear Automotive Glass: transparent head-on (shows interior seats!), sharp reflection at grazing
-    float gFres = 0.05 + 0.90 * pow(1.0 - NdotV, 4.0);
-    float gSpec = D_GGX(max(dot(N, H1), 0.0), 0.025) * NdotL1 * shadow * 0.34
-                + D_GGX(max(dot(N, H3), 0.0), 0.035) * NdotL3 * 0.18;
-    vec3 gEnv = sampleEnv(R, 0.015) * 1.22;
+    float gRough = clamp(sqrt(0.0006 + specAA * 0.85), 0.025, 0.48);
+    float gFres = (0.05 + 0.90 * pow(1.0 - NdotV, 4.0)) * seamDamp;
+    float gSpec = D_GGX(max(dot(N, H1), 0.0), gRough) * NdotL1 * shadow * 0.34
+                + D_GGX(max(dot(N, H3), 0.0), gRough * 1.25) * NdotL3 * 0.18;
+    vec3 gEnv = sampleEnv(R, gRough) * 1.22;
     alpha = clamp(mix(min(max(tex.a * 0.42, 0.12), 0.26), 0.84, gFres), 0.12, 0.86);
     lit = diffLit * 0.22 + (gEnv * gFres + C1 * gSpec) / max(alpha, 0.15);
   } else if (uMatKind < 2.5) {
     // Chrome / Billet Aluminum / Machined Rims
-    float cRough = uHasMaps > 0.5 ? clamp(1.0 - maps.g * 0.90, 0.03, 0.38) : 0.06;
-    vec3 F = fresnelSchlick(NdotV, mix(vec3(0.78), albedo, 0.52));
+    float rawCRough = uHasMaps > 0.5 ? clamp(1.0 - maps.g * 0.90, 0.03, 0.38) : 0.06;
+    float cRough = clamp(sqrt(rawCRough * rawCRough + specAA), 0.03, 0.56);
+    vec3 cBase = uHasTex > 0.5 ? mix(vec3(0.78), albedo, 0.52) : vec3(0.78);
+    vec3 F = fresnelSchlick(NdotV, cBase) * seamDamp;
     float cSpec = (D_GGX(max(dot(N, H1), 0.0), cRough) * G_Smith(NdotV, NdotL1, cRough) * shadow * 0.55
                  + D_GGX(max(dot(N, H3), 0.0), cRough) * G_Smith(NdotV, NdotL3, cRough) * 0.28) / (4.0 * NdotV + 0.05);
     lit = diffLit * 0.12 + sampleEnv(R, cRough) * F * 1.32 * mix(0.52, 1.0, groundAO) + F * C1 * cSpec;
   } else if (uMatKind < 3.5) {
     // Tires / Rubber
     float rSpec = D_GGX(max(dot(N, H1), 0.0), 0.66) * NdotL1 * shadow * 0.14;
-    float rFres = pow(1.0 - NdotV, 4.5) * 0.10;
+    float rFres = pow(1.0 - NdotV, 4.5) * 0.10 * seamDamp;
     lit = diffLit * 0.82 + C1 * rSpec + sampleEnv(R, 0.78) * rFres * groundAO;
   } else {
     // Carbon Fiber / Grilles / Interior / Calipers / Trim
     float specM = uHasMaps > 0.5 ? clamp(maps.r, 0.04, 0.85) : clamp(uSpecular * 0.45, 0.05, 0.45);
-    float roughM = uHasMaps > 0.5 ? clamp(1.0 - maps.g * 0.82, 0.22, 0.88) : clamp(1.0 - log2(max(uSpecExp, 2.0)) / 9.5, 0.38, 0.86);
-    float reflM = uHasMaps > 0.5 ? clamp(maps.b * 0.65, 0.03, 0.55) : clamp(uFresnel * 0.28, 0.03, 0.28);
+    float rawRoughM = uHasMaps > 0.5 ? clamp(1.0 - maps.g * 0.82, 0.22, 0.88) : clamp(1.0 - log2(max(uSpecExp, 2.0)) / 9.5, 0.38, 0.86);
+    float roughM = clamp(sqrt(rawRoughM * rawRoughM + specAA * 0.80), 0.22, 0.92);
+    float reflM = (uHasMaps > 0.5 ? clamp(maps.b * 0.65, 0.03, 0.55) : clamp(uFresnel * 0.28, 0.03, 0.28)) * seamDamp;
     float mSpec = (D_GGX(max(dot(N, H1), 0.0), roughM) * NdotL1 * shadow * 0.28
                  + D_GGX(max(dot(N, H3), 0.0), roughM) * NdotL3 * 0.14) * specM;
     float mFres = mix(0.025, reflM, pow(1.0 - NdotV, 4.5));
@@ -7127,17 +7574,6 @@ void main() {
   float bloomStr = uPreset < 0.5 ? 0.28 : (uPreset < 1.5 ? 0.42 : 0.52);
   hdr += bloom * bloomStr;
 
-  // ReShade-style LumaSharpen (crisp panel gaps, carbon weave, brake rotors & decals)
-  vec3 n1 = texture(uHdrTex, vUv + vec2(uTexel.x, 0.0)).rgb;
-  vec3 n2 = texture(uHdrTex, vUv - vec2(uTexel.x, 0.0)).rgb;
-  vec3 n3 = texture(uHdrTex, vUv + vec2(0.0, uTexel.y)).rgb;
-  vec3 n4 = texture(uHdrTex, vUv - vec2(0.0, uTexel.y)).rgb;
-  vec3 blur4 = (n1 + n2 + n3 + n4) * 0.25;
-  float lumaC = dot(hdr, vec3(0.299, 0.587, 0.114));
-  float lumaB = dot(blur4, vec3(0.299, 0.587, 0.114));
-  float sharpDelta = clamp((lumaC - lumaB) * 0.34, -0.08, 0.08);
-  hdr = max(hdr + vec3(sharpDelta), vec3(0.0));
-
   // Exposure + ACES Filmic Tone Mapping
   float expGain = uPreset < 0.5 ? 1.08 : (uPreset < 1.5 ? 1.04 : 1.12);
   vec3 col = acesTone(hdr * expGain);
@@ -7152,8 +7588,102 @@ void main() {
   float vig = 1.0 - smoothstep(0.22, 0.85, r2) * 0.28;
   col *= vig;
 
-  // sRGB Gamma
-  fragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
+  // sRGB Gamma + pack perceptual luma into alpha for post-tonemap FXAA
+  vec3 srgb = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
+  float fxLuma = dot(srgb, vec3(0.299, 0.587, 0.114));
+  fragColor = vec4(srgb, fxLuma);
+}`;
+
+  // High-quality Post-Tonemap FXAA 3.11 pass (smooths high-contrast specular/panel edges after ACES)
+  const FXAA_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uLdrTex;
+uniform vec2 uTexel;
+out vec4 fragColor;
+
+void main() {
+  vec4 rgbyM = texture(uLdrTex, vUv);
+  float lumaM = rgbyM.a;
+  float lumaN = texture(uLdrTex, vUv + vec2(0.0,  uTexel.y)).a;
+  float lumaS = texture(uLdrTex, vUv + vec2(0.0, -uTexel.y)).a;
+  float lumaE = texture(uLdrTex, vUv + vec2( uTexel.x, 0.0)).a;
+  float lumaW = texture(uLdrTex, vUv + vec2(-uTexel.x, 0.0)).a;
+
+  float rangeMax = max(max(lumaN, lumaS), max(max(lumaE, lumaW), lumaM));
+  float rangeMin = min(min(lumaN, lumaS), min(min(lumaE, lumaW), lumaM));
+  float range = rangeMax - rangeMin;
+  if (range < max(0.0312, rangeMax * 0.0833)) {
+    fragColor = vec4(rgbyM.rgb, 1.0);
+    return;
+  }
+
+  float lumaNW = texture(uLdrTex, vUv + vec2(-uTexel.x,  uTexel.y)).a;
+  float lumaNE = texture(uLdrTex, vUv + vec2( uTexel.x,  uTexel.y)).a;
+  float lumaSW = texture(uLdrTex, vUv + vec2(-uTexel.x, -uTexel.y)).a;
+  float lumaSE = texture(uLdrTex, vUv + vec2( uTexel.x, -uTexel.y)).a;
+
+  float lumaNS = lumaN + lumaS;
+  float lumaWE = lumaW + lumaE;
+  float subpixAvg = (2.0 * (lumaNS + lumaWE) + (lumaNW + lumaNE + lumaSW + lumaSE)) * (1.0 / 12.0);
+  float subpixA = clamp(abs(subpixAvg - lumaM) / range, 0.0, 1.0);
+  float subpixB = (-2.0 * subpixA + 3.0) * subpixA * subpixA;
+  float subpixBlend = subpixB * subpixB * 0.78;
+
+  float edgeHorz = abs(-2.0 * lumaW + lumaNW + lumaSW) + abs(-2.0 * lumaM + lumaN + lumaS) * 2.0 + abs(-2.0 * lumaE + lumaNE + lumaSE);
+  float edgeVert = abs(-2.0 * lumaN + lumaNW + lumaNE) + abs(-2.0 * lumaM + lumaW + lumaE) * 2.0 + abs(-2.0 * lumaS + lumaSW + lumaSE);
+  bool isHorz = edgeHorz >= edgeVert;
+
+  float stepLen = isHorz ? uTexel.y : uTexel.x;
+  float luma1 = isHorz ? lumaS : lumaW;
+  float luma2 = isHorz ? lumaN : lumaE;
+  float grad1 = abs(luma1 - lumaM);
+  float grad2 = abs(luma2 - lumaM);
+  bool is1Steep = grad1 >= grad2;
+  float gradScaled = 0.25 * max(grad1, grad2);
+
+  float lumaLocalAvg;
+  if (is1Steep) {
+    stepLen = -stepLen;
+    lumaLocalAvg = 0.5 * (luma1 + lumaM);
+  } else {
+    lumaLocalAvg = 0.5 * (luma2 + lumaM);
+  }
+
+  vec2 curUv = vUv;
+  if (isHorz) curUv.y += stepLen * 0.5;
+  else curUv.x += stepLen * 0.5;
+
+  vec2 offset = isHorz ? vec2(uTexel.x, 0.0) : vec2(0.0, uTexel.y);
+  vec2 uv1 = curUv - offset;
+  vec2 uv2 = curUv + offset;
+  float end1 = texture(uLdrTex, uv1).a - lumaLocalAvg;
+  float end2 = texture(uLdrTex, uv2).a - lumaLocalAvg;
+  bool done1 = abs(end1) >= gradScaled;
+  bool done2 = abs(end2) >= gradScaled;
+
+  const float STEPS[6] = float[6](1.0, 1.5, 2.0, 2.0, 4.0, 8.0);
+  for (int i = 0; i < 6; i++) {
+    if (!done1) { uv1 -= offset * STEPS[i]; end1 = texture(uLdrTex, uv1).a - lumaLocalAvg; done1 = abs(end1) >= gradScaled; }
+    if (!done2) { uv2 += offset * STEPS[i]; end2 = texture(uLdrTex, uv2).a - lumaLocalAvg; done2 = abs(end2) >= gradScaled; }
+    if (done1 && done2) break;
+  }
+
+  float dist1 = isHorz ? (vUv.x - uv1.x) : (vUv.y - uv1.y);
+  float dist2 = isHorz ? (uv2.x - vUv.x) : (uv2.y - vUv.y);
+  bool isDir1 = dist1 < dist2;
+  float distMin = min(dist1, dist2);
+  float edgeLen = dist1 + dist2;
+  bool isLumaCenterSmaller = lumaM < lumaLocalAvg;
+  bool correctVar = ((isDir1 ? end1 : end2) < 0.0) != isLumaCenterSmaller;
+  float pixelOffset = correctVar ? (0.5 - distMin / max(edgeLen, 1e-5)) : 0.0;
+  float finalBlend = max(pixelOffset, subpixBlend);
+
+  vec2 finalUv = vUv;
+  if (isHorz) finalUv.y += finalBlend * stepLen;
+  else finalUv.x += finalBlend * stepLen;
+  vec3 outCol = texture(uLdrTex, finalUv).rgb;
+  fragColor = vec4(outCol, 1.0);
 }`;
 
   function compile(type, src) {
@@ -7206,7 +7736,8 @@ void main() {
     progBloom = link(FULLSCR_VS, BLOOM_FS);
     progBlur = link(FULLSCR_VS, BLUR_FS);
     progPost = link(FULLSCR_VS, POST_FS);
-    if (!progCar || !progFloor || !progShadow || !progBg || !progBloom || !progBlur || !progPost) { gl = null; return false; }
+    progFxaa = link(FULLSCR_VS, FXAA_FS);
+    if (!progCar || !progFloor || !progShadow || !progBg || !progBloom || !progBlur || !progPost || !progFxaa) { gl = null; return false; }
 
     carLocs = {};
     for (const nm of [
@@ -7291,8 +7822,10 @@ void main() {
     const delTex = (t) => { if (t) gl.deleteTexture(t); };
     delFbo(hdrMsaaFbo); delRb(hdrMsaaColorRb); delRb(hdrMsaaDepthRb);
     delFbo(hdrResFbo); delTex(hdrColorTex); delRb(hdrDirectDepthRb);
+    delFbo(ldrFbo); delTex(ldrColorTex);
     delFbo(bloomFboA); delTex(bloomTexA); delFbo(bloomFboB); delTex(bloomTexB);
     hdrMsaaFbo = hdrMsaaColorRb = hdrMsaaDepthRb = hdrResFbo = hdrColorTex = hdrDirectDepthRb = null;
+    ldrFbo = ldrColorTex = null;
     bloomFboA = bloomTexA = bloomFboB = bloomTexB = null;
 
     const ifmt = useFloatHdr ? gl.RGBA16F : gl.RGBA8;
@@ -7314,7 +7847,7 @@ void main() {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, hdrColorTex, 0);
 
     const maxS = gl.getParameter(gl.MAX_SAMPLES) || 1;
-    const samples = Math.min(4, maxS);
+    const samples = Math.min(8, maxS);
     rtMsaa = false;
     if (samples >= 2) {
       hdrMsaaFbo = gl.createFramebuffer();
@@ -7352,6 +7885,17 @@ void main() {
     bloomFboB = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboB);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bloomTexB, 0);
+
+    ldrColorTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, ldrColorTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    ldrFbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ldrFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ldrColorTex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -7656,7 +8200,8 @@ void main() {
     // Continuously rotate unless paused manually or actively dragging the mouse
     if (!dragging && !manualPause) yaw += dt * 0.24;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Render with 1.5x supersampling floor on 1080p displays (clamped to 2x) for razor-smooth car edges
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
     const w = Math.max(2, Math.floor((hostEl ? hostEl.clientWidth : 640) * dpr));
     const h = Math.max(2, Math.floor((hostEl ? hostEl.clientHeight : 360) * dpr));
     if (canvas.width !== w || canvas.height !== h) {
@@ -7854,8 +8399,8 @@ void main() {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
-    // 7. Final Photographic Post-Processing Pass (ACES Filmic + Bloom + LumaSharpen + Vignette)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // 7. Photographic Post-Processing Pass (ACES Filmic + Bloom + Vignette -> LDR sRGB buffer)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ldrFbo);
     gl.viewport(0, 0, w, h);
     gl.useProgram(progPost);
     gl.activeTexture(gl.TEXTURE0);
@@ -7866,6 +8411,16 @@ void main() {
     gl.uniform1i(gl.getUniformLocation(progPost, "uBloomTex"), 1);
     gl.uniform2f(gl.getUniformLocation(progPost, "uTexel"), 1.0 / w, 1.0 / h);
     gl.uniform1f(gl.getUniformLocation(progPost, "uPreset"), preset);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 8. Post-Tonemap FXAA 3.11 Pass (eliminates specular & panel-seam stair-stepping to screen)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(progFxaa);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, ldrColorTex);
+    gl.uniform1i(gl.getUniformLocation(progFxaa, "uLdrTex"), 0);
+    gl.uniform2f(gl.getUniformLocation(progFxaa, "uTexel"), 1.0 / w, 1.0 / h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.activeTexture(gl.TEXTURE0);
@@ -7907,7 +8462,9 @@ void main() {
       if (pos + dlen > buf.byteLength) break;
       const sliceOff = pos;
       pos += dlen;
-      if (dlen >= 4 && dv.getUint32(sliceOff, true) === 0x20534444) {
+      if (dlen === 0) {
+        ready.push([name, null]);
+      } else if (dlen >= 4 && dv.getUint32(sliceOff, true) === 0x20534444) {
         const tex = uploadDDS(buf.slice(sliceOff, sliceOff + dlen));
         if (tex) ready.push([name, tex]);
       } else if (dlen > 0) {
@@ -7926,7 +8483,7 @@ void main() {
     }
     if (asyncJobs.length) await Promise.all(asyncJobs);
     if (seq !== loadSeq || sig.aborted) {
-      for (const [, tex] of ready) gl.deleteTexture(tex);
+      for (const [, tex] of ready) if (tex) gl.deleteTexture(tex);
       return null;
     }
     return ready;
@@ -7976,7 +8533,8 @@ void main() {
           for (const [name, tex] of entries) {
             const old = carTextures.get(name);
             if (old) gl.deleteTexture(old);
-            carTextures.set(name, tex);
+            if (tex) carTextures.set(name, tex);
+            else carTextures.delete(name);
           }
           curKey = key;
           curSkinId = skinId;
@@ -8026,7 +8584,7 @@ void main() {
       carBbox = hdr.bbox;
       carMats = hdr.materials || [];
       for (const [name, tex] of texEntries) {
-        carTextures.set(name, tex);
+        if (tex) carTextures.set(name, tex);
       }
 
       for (const m of hdr.meshes || []) {
@@ -8108,6 +8666,15 @@ void main() {
 
   return { mount, pause, togglePause, isPaused, setPreset, getPreset };
 })();
+
+function syncShowroomPauseButtons() {
+  const pz = SHOWROOM.isPaused();
+  document.querySelectorAll("[data-sr-playpause]").forEach((btn) => {
+    btn.classList.toggle("paused", pz);
+    btn.title = t(pz ? "ctx_resume_3d" : "ctx_pause_3d");
+    btn.textContent = pz ? "▶" : "❚❚";
+  });
+}
 
 async function importCmFavorites(include5Star) {
   try {
@@ -8445,7 +9012,7 @@ async function openGridEditorModal() {
         <td><div class="ge-car"><img class="bdg" src="/img/badge/${encodeURIComponent(en.car)}?t=${T}" onerror="this.style.visibility='hidden'"><span title="${esc(car ? car.name : en.car)}">${esc(car ? car.name : en.car)}</span></div></td>
         <td><div class="ge-skin"><img src="${carImg(en.car, curSkin)}" ${hide}><select class="ge-sel" data-ge-i="${idx}" data-ge-f="skin">${skins.map((s) => `<option value="${esc(s.id)}" ${s.id === curSkin ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></div></td>
         <td><input class="ge-in" data-ge-i="${idx}" data-ge-f="name" placeholder="${esc(t("ge_random"))}" value="${esc(en.name || "")}"></td>
-        <td><select class="ge-sel" data-ge-i="${idx}" data-ge-f="nationality"><option value="">${esc(t("ge_random"))}</option>${GE_NATIONS.map((n) => `<option value="${esc(n)}" ${en.nationality === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></td>
+        <td><select class="ge-sel" data-ge-i="${idx}" data-ge-f="nationality"><option value="">${esc(t("ge_random"))}</option>${GE_NATIONS.map((n) => `<option value="${esc(n)}" ${en.nationality === n ? "selected" : ""}>${esc(translateCountry(n))}</option>`).join("")}</select></td>
         <td><input type="number" class="ge-num" min="50" max="100" data-ge-i="${idx}" data-ge-f="ai_level" placeholder="${esc(t("ge_auto"))}" value="${en.ai_level ?? ""}"></td>
         <td><input type="number" class="ge-num" min="0" max="100" data-ge-i="${idx}" data-ge-f="ai_aggression" placeholder="${esc(t("ge_auto"))}" value="${en.ai_aggression ?? ""}"></td>
         <td><input type="number" class="ge-num" min="0" max="500" step="5" data-ge-i="${idx}" data-ge-f="ballast" value="${en.ballast || 0}"></td>
@@ -9759,6 +10326,7 @@ window.addEventListener("popstate", (e) => {
     }
     const st = await api("/api/play/status");
     if (st.state === "running") pollPlay();
+    pollUpdateStartup();
   } catch (e) {
     $("#app").innerHTML = `<div class="center"><div class="err">${esc(e.message)}</div></div>`;
   }

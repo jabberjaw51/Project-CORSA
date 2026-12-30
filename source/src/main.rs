@@ -14,6 +14,7 @@ mod weather;
 mod results;
 mod shell;
 mod steam;
+mod updater;
 mod weekend;
 
 use anyhow::{anyhow, bail, Context, Result};

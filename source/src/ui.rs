@@ -7,6 +7,7 @@ use crate::content;
 use crate::custom;
 use crate::launch;
 use crate::play::{self, Paths, PlayOpts};
+use crate::updater::{self, UpdateStatus};
 use crate::weather;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
@@ -51,6 +52,7 @@ struct Shared {
     token: String,
     port: u16,
     play: Mutex<PlayStatus>,
+    update: Arc<Mutex<UpdateStatus>>,
 }
 
 struct Req {
@@ -109,6 +111,9 @@ fn bind(paths: Paths) -> Result<(TcpListener, Arc<Shared>, String)> {
         format!("{:016x}{:016x}", a, h2.finish())
     };
     let url = format!("http://127.0.0.1:{port}/?t={token}");
+    updater::cleanup_after_update();
+    let update = Arc::new(Mutex::new(UpdateStatus::default()));
+    updater::check_in_background(update.clone());
     let shared = Arc::new(Shared {
         cache: Mutex::new(None),
         model_cache: Mutex::new(Vec::new()),
@@ -117,6 +122,7 @@ fn bind(paths: Paths) -> Result<(TcpListener, Arc<Shared>, String)> {
         token,
         port,
         play: Mutex::new(PlayStatus { state: "idle".into(), message: String::new(), outcome: None, quick: false }),
+        update,
     });
     Ok((listener, shared, url))
 }
@@ -281,6 +287,10 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/apply") => api_apply(sh),
         ("POST", "/api/accept") => api_accept(sh, &body),
         ("POST", "/api/settings") => api_settings(sh, &body),
+        ("GET", "/api/update/status") => api_update_status(sh),
+        ("POST", "/api/update/check") => api_update_check(sh),
+        ("POST", "/api/update/apply") => api_update_apply(sh),
+        ("POST", "/api/update/open-page") => api_update_open_page(sh),
         ("POST", "/api/quit") => Ok(json!({"ok": true})),
         ("GET", "/api/catalog/tracks") => api_catalog_tracks(sh),
         ("GET", "/api/catalog/cars") => api_catalog_cars(sh),
@@ -3180,6 +3190,28 @@ fn api_car_setup_duplicate(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
         bail!("a setup with that name already exists");
     }
     std::fs::copy(&src, &dst)?;
+    Ok(json!({ "ok": true }))
+}
+
+fn api_update_status(sh: &Arc<Shared>) -> Result<Value> {
+    let st = sh.update.lock().unwrap().clone();
+    Ok(serde_json::to_value(st)?)
+}
+
+fn api_update_check(sh: &Arc<Shared>) -> Result<Value> {
+    let st = updater::check_now(&sh.update);
+    Ok(serde_json::to_value(st)?)
+}
+
+fn api_update_apply(sh: &Arc<Shared>) -> Result<Value> {
+    updater::start_apply(sh.update.clone())?;
+    let st = sh.update.lock().unwrap().clone();
+    Ok(serde_json::to_value(st)?)
+}
+
+fn api_update_open_page(sh: &Arc<Shared>) -> Result<Value> {
+    let url = sh.update.lock().unwrap().release_url.clone();
+    updater::open_releases_page(&url)?;
     Ok(json!({ "ok": true }))
 }
 
