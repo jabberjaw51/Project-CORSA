@@ -6945,7 +6945,8 @@ void main() {
   if (uMirror < 0.0 && vWPos.y > 0.015) discard;
 
   vec2 baseUv = vUv * uUvMult;
-  vec4 tex = uHasTex > 0.5 ? texture(uTex, baseUv) : vec4(0.72, 0.74, 0.78, 1.0);
+  // DirectX 11 / Assetto Corsa samples missing or 0-byte diffuse textures as black (not white)
+  vec4 tex = uHasTex > 0.5 ? texture(uTex, baseUv) : vec4(0.025, 0.025, 0.028, 1.0);
   if (uAlphaTest > 0.5) {
     float aRef = uAlphaRef > 0.02 ? uAlphaRef : 0.45;
     if (tex.a < aRef) discard;
@@ -7067,7 +7068,8 @@ void main() {
   } else if (uMatKind < 2.5) {
     // Chrome / Billet Aluminum / Machined Rims
     float cRough = uHasMaps > 0.5 ? clamp(1.0 - maps.g * 0.90, 0.03, 0.38) : 0.06;
-    vec3 F = fresnelSchlick(NdotV, mix(vec3(0.78), albedo, 0.52));
+    vec3 cBase = uHasTex > 0.5 ? mix(vec3(0.78), albedo, 0.52) : vec3(0.78);
+    vec3 F = fresnelSchlick(NdotV, cBase);
     float cSpec = (D_GGX(max(dot(N, H1), 0.0), cRough) * G_Smith(NdotV, NdotL1, cRough) * shadow * 0.55
                  + D_GGX(max(dot(N, H3), 0.0), cRough) * G_Smith(NdotV, NdotL3, cRough) * 0.28) / (4.0 * NdotV + 0.05);
     lit = diffLit * 0.12 + sampleEnv(R, cRough) * F * 1.32 * mix(0.52, 1.0, groundAO) + F * C1 * cSpec;
@@ -8024,7 +8026,9 @@ void main() {
       if (pos + dlen > buf.byteLength) break;
       const sliceOff = pos;
       pos += dlen;
-      if (dlen >= 4 && dv.getUint32(sliceOff, true) === 0x20534444) {
+      if (dlen === 0) {
+        ready.push([name, null]);
+      } else if (dlen >= 4 && dv.getUint32(sliceOff, true) === 0x20534444) {
         const tex = uploadDDS(buf.slice(sliceOff, sliceOff + dlen));
         if (tex) ready.push([name, tex]);
       } else if (dlen > 0) {
@@ -8043,7 +8047,7 @@ void main() {
     }
     if (asyncJobs.length) await Promise.all(asyncJobs);
     if (seq !== loadSeq || sig.aborted) {
-      for (const [, tex] of ready) gl.deleteTexture(tex);
+      for (const [, tex] of ready) if (tex) gl.deleteTexture(tex);
       return null;
     }
     return ready;
@@ -8093,7 +8097,8 @@ void main() {
           for (const [name, tex] of entries) {
             const old = carTextures.get(name);
             if (old) gl.deleteTexture(old);
-            carTextures.set(name, tex);
+            if (tex) carTextures.set(name, tex);
+            else carTextures.delete(name);
           }
           curKey = key;
           curSkinId = skinId;
@@ -8143,7 +8148,7 @@ void main() {
       carBbox = hdr.bbox;
       carMats = hdr.materials || [];
       for (const [name, tex] of texEntries) {
-        carTextures.set(name, tex);
+        if (tex) carTextures.set(name, tex);
       }
 
       for (const m of hdr.meshes || []) {

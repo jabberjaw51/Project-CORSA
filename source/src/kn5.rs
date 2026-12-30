@@ -161,7 +161,7 @@ pub fn parse_kn5(data: &[u8]) -> Result<Kn5File> {
     if tex_count < 0 || tex_count > 10_000 {
         bail!("invalid texture count {tex_count}");
     }
-    let mut textures = HashMap::with_capacity(tex_count as usize);
+    let mut textures: HashMap<String, Vec<u8>> = HashMap::with_capacity(tex_count as usize);
     for _ in 0..tex_count {
         let active = r.i32()?;
         let name = r.string()?;
@@ -171,7 +171,11 @@ pub fn parse_kn5(data: &[u8]) -> Result<Kn5File> {
                 bail!("texture '{name}' too large ({sz} bytes)");
             }
             let bytes = r.take(sz)?.to_vec();
-            textures.insert(name.to_ascii_lowercase(), bytes);
+            let key = name.to_ascii_lowercase();
+            if bytes.is_empty() && textures.get(&key).map(|v| !v.is_empty()).unwrap_or(false) {
+                continue;
+            }
+            textures.insert(key, bytes);
         }
     }
 
@@ -1436,6 +1440,9 @@ fn load_skin_texture_overrides(
     let exact_names: BTreeSet<String> = files.iter().map(|(l, _)| l.clone()).collect();
     for (lower, p) in files {
         let Ok(bytes) = fs::read(&p) else { continue };
+        if bytes.is_empty() {
+            continue;
+        }
         tex_pool.insert(lower.clone(), bytes.clone());
         let stem = Path::new(&lower).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
         if let Some(keys) = stem_to_keys.get(&stem) {
@@ -1706,12 +1713,20 @@ pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<Bu
             return;
         }
         if let Some(bytes) = tex_pool.get(tname) {
-            used_textures.insert(tname.to_string(), bytes.clone());
-        } else {
-            let fallback = car_dir.join("texture").join(tname);
-            if let Ok(bytes) = fs::read(&fallback) {
-                used_textures.insert(tname.to_string(), bytes);
+            if !bytes.is_empty() {
+                used_textures.insert(tname.to_string(), bytes.clone());
+                return;
             }
+        }
+        let fallback = car_dir.join("texture").join(tname);
+        if let Ok(bytes) = fs::read(&fallback) {
+            if !bytes.is_empty() {
+                used_textures.insert(tname.to_string(), bytes);
+                return;
+            }
+        }
+        if tex_pool.contains_key(tname) {
+            used_textures.insert(tname.to_string(), Vec::new());
         }
     };
     for mat_idx in used_mats {
@@ -1866,6 +1881,9 @@ pub fn skin_overrides_map(
             continue;
         }
         let Ok(bytes) = fs::read(&p) else { continue };
+        if bytes.is_empty() {
+            continue;
+        }
         for t in targets {
             out.insert(t, bytes.clone());
         }
@@ -1956,7 +1974,7 @@ pub fn pack_model_and_textures(
 // ------------------------------------------------------------------ On-disk mini 3D cache
 
 const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
-const DISK_CACHE_VER: u32 = 3;
+const DISK_CACHE_VER: u32 = 4;
 const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
 const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -2664,5 +2682,29 @@ mod tests {
         assert_eq!(front_cnt, 2, "expected 2 front wheels, zs={zs:?}");
         assert_eq!(rear_cnt, 2, "expected 2 rear wheels, zs={zs:?}");
         eprintln!("Suzuki Escudo ReplaceRims OK: xs={xs:?}, zs={zs:?}, textures={}", built.textures.len());
+    }
+
+    #[test]
+    fn real_mv_agusta_preserves_duplicate_nonempty_textures() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/MV_Agusta/MV_Agusta.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "MV_Agusta", "01").unwrap();
+        // Valid DDS textures must not be clobbered by trailing 0-byte duplicate entries in the KN5
+        for key in ["2016_gloves_diff.dds", "helmet_1990.dds", "alcantara_h.dds", "monobike_u1_basecolor.jpg", "monobike_u2_basecolor.jpg"] {
+            let len = built.textures.get(key).map(|v| v.len()).unwrap_or(0);
+            assert!(len > 1000, "expected non-empty texture {key}, got {len} bytes");
+        }
+        // Tires material uses 0-byte motor.png and must classify as rubber
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let tires_mat = hdr["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"].as_str() == Some("tires"))
+            .expect("missing tires material");
+        assert_eq!(tires_mat["kind"].as_str(), Some("rubber"));
     }
 }
