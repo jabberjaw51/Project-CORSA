@@ -188,9 +188,28 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .grad .who b{display:block;font-size:16px;font-weight:700} .grad .who span{font-size:12.5px;opacity:.85}
 .av{position:relative;width:36px;height:36px;border:2px solid #0b0b0b;background:linear-gradient(135deg,#2b2b2b,#0d0d0d);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px;overflow:hidden;flex:none}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} .av.has span{display:none}
-.grad .opt{background:none;border:0;color:#0b0b0b;padding:0 2px;display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1;cursor:pointer}
+.grad .opt{position:relative;background:none;border:0;color:#0b0b0b;padding:0 2px;display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1;cursor:pointer}
 .grad .opt small{font-size:8px;letter-spacing:.1em;font-weight:600} .grad .opt span{font-size:21px}
 .grad .opt:hover span{transform:rotate(30deg)}
+.grad .opt.has-update{padding-right:12px}
+.grad .opt .upd-dot{position:absolute;right:0;top:14px;width:11px;height:11px;border-radius:50%;background:#e51937;border:2px solid #fff;box-shadow:0 0 8px rgba(229,25,55,.85);animation:updPulse 1.8s ease-in-out infinite;pointer-events:none}
+@keyframes updPulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(229,25,55,.75)}50%{transform:scale(1.12);box-shadow:0 0 0 5px rgba(229,25,55,0)}}
+.set-top-row{display:grid;grid-template-columns:minmax(220px,1fr) minmax(260px,1.15fr);gap:18px;align-items:start}
+@media(max-width:720px){.set-top-row{grid-template-columns:1fr}}
+.upd-box{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.03);padding:10px 12px}
+.upd-box.avail{border-color:rgba(255,45,106,.7);background:rgba(255,45,106,.08)}
+.upd-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.upd-head label{margin:0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.upd-ver{font-size:11px;font-weight:700;padding:1px 7px;border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.06);color:#e8edf5;font-variant-numeric:tabular-nums}
+.upd-st{font-size:12.5px;color:#cfd4dc;margin-bottom:8px;line-height:1.35}
+.upd-st.ok{color:#52e093}
+.upd-st.avail{color:#ff8fb1;font-weight:600}
+.upd-st.err{color:#ff8e8e}
+.upd-btns{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.upd-btns .btn,.upd-btns .btn.ghost{padding:6px 12px;font-size:11px;clip-path:none}
+.upd-notes{margin-top:8px;font-size:11.5px;color:var(--dim)}
+.upd-notes summary{cursor:pointer;color:#ffd23c;user-select:none}
+.upd-notes pre{margin:6px 0 0;padding:8px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14);color:#dbe0e8;font-family:inherit;white-space:pre-wrap;max-height:120px;overflow:auto;line-height:1.35}
 .pcstrip{flex:none;display:flex;align-items:center;gap:16px;height:34px;padding:0 26px;background:linear-gradient(90deg,#d8dcdf,#c9cdd1);color:#262a30;clip-path:polygon(0 0,100% 0,calc(100% - 14px) 100%,12px 100%);margin:0 36px 0 20px;user-select:none}
 .pcstrip b{letter-spacing:.14em;text-transform:uppercase;font-size:13px} .pcstrip .sp{flex:1}
 .pcstrip .keys{font-size:11px;letter-spacing:.1em;opacity:.75}
@@ -1618,6 +1637,21 @@ const I18N = {
     su_create_track_ph: "Track folder (blank = generic)",
     su_create_confirm: "Create",
     set_tab_general: "General",
+    upd_h: "Updates",
+    upd_badge_tip: "Update v{ver} available — open Options to update",
+    upd_idle: "Current version: v{ver}",
+    upd_checking: "Checking GitHub for updates…",
+    upd_up_to_date: "Up to date (v{ver}).",
+    upd_available: "New version v{ver} available!",
+    upd_downloading: "Downloading v{ver}…",
+    upd_extracting: "Extracting update package…",
+    upd_applying: "Applying update and restarting…",
+    upd_check_btn: "Check updates",
+    upd_recheck_btn: "Check",
+    upd_apply_btn: "Update to v{ver}",
+    upd_open_gh_btn: "GitHub",
+    upd_notes_toggle: "Release notes",
+    upd_confirm: "Download and install Project CORSA v{ver}?\n\nThe launcher will restart automatically. Your career saves and settings are kept.",
     set_tab_advanced: "Advanced",
     set_adv_cm_h: "Auto-adapt & Content Manager",
     set_adv_cm_sub: "Automatically adapt career series to your installed AC mods, or import favorites and 5-star ratings from Content Manager.",
@@ -2284,6 +2318,21 @@ const I18N = {
     su_create_track_ph: "Pista (vazio = genérico)",
     su_create_confirm: "Criar",
     set_tab_general: "Geral",
+    upd_h: "Atualizações",
+    upd_badge_tip: "Atualização v{ver} disponível — abra Opções para atualizar",
+    upd_idle: "Versão instalada: v{ver}",
+    upd_checking: "Verificando atualizações no GitHub…",
+    upd_up_to_date: "Você está na versão mais recente (v{ver}).",
+    upd_available: "Nova versão v{ver} disponível!",
+    upd_downloading: "Baixando v{ver}…",
+    upd_extracting: "Extraindo arquivos da atualização…",
+    upd_applying: "Aplicando atualização e reiniciando…",
+    upd_check_btn: "Verificar atualizações",
+    upd_recheck_btn: "Verificar",
+    upd_apply_btn: "Atualizar para v{ver}",
+    upd_open_gh_btn: "GitHub",
+    upd_notes_toggle: "Ver novidades",
+    upd_confirm: "Baixar e instalar o Project CORSA v{ver}?\n\nO launcher será reiniciado automaticamente. Seus saves e configurações serão preservados.",
     set_tab_advanced: "Avançado",
     set_adv_cm_h: "Auto-adaptação e Content Manager",
     set_adv_cm_sub: "Adapte automaticamente as categorias aos mods instalados no seu AC ou importe favoritos e notas 5★ do Content Manager.",
@@ -2489,8 +2538,9 @@ function topBar(strip, c, showBack, backTo, isEditor) {
     <button class="strip-btn ${tab === "garage" ? "on" : ""}" onclick="openGarage()">${esc(t("nav_garage"))}</button>
     <button class="strip-btn ${tab === "quick" ? "on" : "accent"}" onclick="openQuickRace()">${esc(t("nav_quick_race"))}</button>
   </span>` : "";
+  const updAvail = !!(typeof UPD !== "undefined" && UPD && UPD.available);
   return `<div class="pcbar"><i class="ln l1"></i><i class="ln l3"></i><i class="ln l2"></i><div class="pcl"><img class="pclogo-bars" src="${LOGO_BARS}" alt=""><img class="pclogo-project" src="${LOGO_PROJECT}" alt="Project"><img class="pclogo-corsa" src="${LOGO_CORSA}" alt="Corsa"></div>
-      <div class="grad"><div class="who"><b>${who}</b><span>${car}</span></div>${avatarHtml(c ? c.player : "?")}<button class="opt" id="gear" title="${esc(t("options_title"))}"><small>${esc(t("options"))}</small><span>⚙</span></button></div></div>
+      <div class="grad"><div class="who"><b>${who}</b><span>${car}</span></div>${avatarHtml(c ? c.player : "?")}<button class="opt ${updAvail ? "has-update" : ""}" id="gear" title="${esc(updAvail ? t("upd_badge_tip", { ver: UPD.latest_version }) : t("options_title"))}"><small>${esc(t("options"))}</small><span>⚙</span>${updAvail ? '<i class="upd-dot" aria-hidden="true"></i>' : ""}</button></div></div>
     <div class="pcstrip">${showBack ? `<button class="back" id="back" data-to="${backTo || "hub"}">‹ ${esc(backTo === "home" ? t("back_home") : c ? t("back_hub") : t("back_generic"))}</button>` : ""}<b>${esc(strip)}</b><span class="sp"></span>${quickNav}${showBack ? hints : ""}</div>`;
 }
 
@@ -3198,6 +3248,128 @@ function showOutcome(o) {
 }
 async function afterOutcome(done) { closeOverlay(); tab = done ? "offers" : "hub"; await refresh(); }
 
+/* ---------------------------------------------------------------- updater */
+let UPD = { current_version: "", state: "idle", available: false, latest_version: "", release_url: "", download_url: "", notes: "", error: "", checked_once: false };
+let updPollTimer = null;
+
+function syncUpdateBadge() {
+  const g = $("#gear");
+  if (!g) return;
+  const avail = !!(UPD && UPD.available);
+  g.classList.toggle("has-update", avail);
+  g.title = avail ? t("upd_badge_tip", { ver: UPD.latest_version }) : t("options_title");
+  let dot = g.querySelector(".upd-dot");
+  if (avail && !dot) {
+    dot = document.createElement("i");
+    dot.className = "upd-dot";
+    dot.setAttribute("aria-hidden", "true");
+    g.appendChild(dot);
+  } else if (!avail && dot) {
+    dot.remove();
+  }
+}
+
+function updateBoxInnerHtml() {
+  const u = UPD || {};
+  const cur = u.current_version || "0.789";
+  const latest = u.latest_version || "";
+  const st = u.state || "idle";
+  const busy = st === "checking" || st === "downloading" || st === "extracting" || st === "applying";
+  let stCls = "", stTxt = t("upd_idle", { ver: cur });
+  if (st === "checking") stTxt = t("upd_checking");
+  else if (st === "downloading") { stCls = "avail"; stTxt = t("upd_downloading", { ver: latest }); }
+  else if (st === "extracting") { stCls = "avail"; stTxt = t("upd_extracting"); }
+  else if (st === "applying") { stCls = "avail"; stTxt = t("upd_applying"); }
+  else if (st === "available") { stCls = "avail"; stTxt = t("upd_available", { ver: latest }); }
+  else if (st === "up_to_date") { stCls = "ok"; stTxt = t("upd_up_to_date", { ver: cur }); }
+  else if (st === "error") { stCls = "err"; stTxt = u.error || "Update check failed"; }
+
+  const canAuto = !!(u.available && u.download_url);
+  const notesHtml = u.available && u.notes
+    ? `<details class="upd-notes"><summary>${esc(t("upd_notes_toggle"))}</summary><pre>${esc(u.notes)}</pre></details>`
+    : "";
+  return `<div class="upd-head"><label>${esc(t("upd_h"))}</label><span class="upd-ver">v${esc(cur)}</span></div>
+    <div class="upd-st ${stCls}">${esc(stTxt)}</div>
+    <div class="upd-btns">
+      ${canAuto ? `<button type="button" class="btn" id="upd-apply" ${busy ? "disabled" : ""}>${esc(t("upd_apply_btn", { ver: latest }))}</button>` : ""}
+      <button type="button" class="btn ghost" id="upd-check" ${busy ? "disabled" : ""}>${esc(t(canAuto ? "upd_recheck_btn" : "upd_check_btn"))}</button>
+      <button type="button" class="btn ghost" id="upd-gh">${esc(t("upd_open_gh_btn"))}</button>
+    </div>${notesHtml}`;
+}
+
+function renderUpdateBox() {
+  syncUpdateBadge();
+  const box = $("#upd-box");
+  if (!box) return;
+  box.classList.toggle("avail", !!(UPD && UPD.available));
+  box.innerHTML = updateBoxInnerHtml();
+  const chk = $("#upd-check");
+  if (chk) chk.onclick = checkForUpdatesNow;
+  const app = $("#upd-apply");
+  if (app) app.onclick = applyUpdateNow;
+  const gh = $("#upd-gh");
+  if (gh) gh.onclick = () => post("/api/update/open-page", {}).catch(() => {});
+}
+
+async function fetchUpdateStatus() {
+  try {
+    UPD = await api("/api/update/status");
+    renderUpdateBox();
+  } catch (_) {}
+}
+
+async function checkForUpdatesNow() {
+  UPD = { ...UPD, state: "checking", error: "" };
+  renderUpdateBox();
+  try {
+    UPD = await post("/api/update/check", {});
+  } catch (e) {
+    UPD = { ...UPD, state: "error", error: e.message };
+  }
+  renderUpdateBox();
+}
+
+async function applyUpdateNow() {
+  if (!UPD || !UPD.available || !UPD.download_url) return;
+  if (!confirm(t("upd_confirm", { ver: UPD.latest_version }))) return;
+  UPD = { ...UPD, state: "downloading", error: "" };
+  renderUpdateBox();
+  try {
+    UPD = await post("/api/update/apply", {});
+    renderUpdateBox();
+    if (updPollTimer) clearInterval(updPollTimer);
+    updPollTimer = setInterval(async () => {
+      try {
+        UPD = await api("/api/update/status");
+        renderUpdateBox();
+        if (!["downloading", "extracting", "applying"].includes(UPD.state)) {
+          clearInterval(updPollTimer);
+          updPollTimer = null;
+        }
+      } catch (_) {
+        // Server exited while the swap helper restarts the updated executable
+        clearInterval(updPollTimer);
+        updPollTimer = null;
+      }
+    }, 450);
+  } catch (e) {
+    UPD = { ...UPD, state: "error", error: e.message };
+    renderUpdateBox();
+  }
+}
+
+function pollUpdateStartup() {
+  let tries = 0;
+  const step = async () => {
+    await fetchUpdateStatus();
+    tries++;
+    if ((!UPD.checked_once || UPD.state === "idle" || UPD.state === "checking") && tries < 10) {
+      setTimeout(step, 1500);
+    }
+  };
+  setTimeout(step, 900);
+}
+
 /* ---------------------------------------------------------------- settings */
 function overlayWide(html) { const o = $("#overlay"); o.innerHTML = `<div class="modal wide">${html}</div>`; o.classList.remove("hidden"); }
 let settingsTab = "general";
@@ -3220,7 +3392,10 @@ async function settingsModal(forceTab) {
 
   if (!isAdv) {
     overlayWide(`${headHtml}
-      <div class="field"><label>${esc(t("language_h"))}</label><div class="sub" style="margin-bottom:6px">${esc(t("language_sub"))}</div>${langPickerHtml()}</div>
+      <div class="set-top-row">
+        <div class="field" style="margin:0"><label>${esc(t("language_h"))}</label><div class="sub" style="margin-bottom:6px">${esc(t("language_sub"))}</div>${langPickerHtml()}</div>
+        <div class="upd-box ${UPD && UPD.available ? "avail" : ""}" id="upd-box">${updateBoxInnerHtml()}</div>
+      </div>
       <div class="set-h" style="margin-top:16px">${esc(t("folders_h"))}</div>
       <div class="field"><label>${esc(t("ac_install_folder"))}</label><div class="rowf"><input id="s-ac" value="${esc(S.ac)}"><button class="btn ghost" id="b-ac">${esc(t("browse"))}</button></div><div id="st-ac" class="sub"></div></div>
       <div id="detected"></div>
@@ -3239,6 +3414,8 @@ async function settingsModal(forceTab) {
       <div class="sub" style="margin-bottom:10px">${esc(t("troubleshooting_sub"))}</div>
       <div class="row" style="justify-content:flex-start;margin:0"><button class="btn ghost" onclick="retryApply()">${esc(t("score_last_result"))}</button><button class="btn ghost" onclick="quitApp()">${esc(t("quit_app"))}</button><span style="flex:1"></span><button class="btn ghost" onclick="closeOverlay()">${esc(t("close_btn"))}</button></div>`);
     $("#b-val").onclick = runValidate;
+    renderUpdateBox();
+    fetchUpdateStatus();
     await bindFolders();
   } else {
     overlayWide(`${headHtml}
@@ -10149,6 +10326,7 @@ window.addEventListener("popstate", (e) => {
     }
     const st = await api("/api/play/status");
     if (st.state === "running") pollPlay();
+    pollUpdateStartup();
   } catch (e) {
     $("#app").innerHTML = `<div class="center"><div class="err">${esc(e.message)}</div></div>`;
   }
