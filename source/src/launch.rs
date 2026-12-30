@@ -42,6 +42,32 @@ fn open_uri(_uri: &str) -> Result<()> {
 }
 
 /// Returns the game process when we started it ourselves (so the caller can wait for it).
+/// Without this file, `acs.exe` started directly can hand the start back to Steam, which opens
+/// the normal Assetto Corsa menu and drops the race the launcher set up.
+/// Returns false when the file is missing or wrong and could not be written.
+fn ensure_steam_appid(ac_root: &Path) -> bool {
+    let file = ac_root.join("steam_appid.txt");
+    if std::fs::read_to_string(&file).is_ok_and(|t| t.trim() == "244210") {
+        return true;
+    }
+    std::fs::write(&file, "244210").is_ok()
+}
+
+/// Shown before the game starts. The launch still goes on: only some PCs need the file.
+fn warn_missing_appid(ac_root: &Path) {
+    let portuguese = crate::play::load_config().lang.is_some_and(|l| l.starts_with("pt"));
+    let folder = ac_root.display();
+    let message = if portuguese {
+        format!("O Windows não deixou o launcher criar o arquivo steam_appid.txt. Sem ele, a corrida pode não abrir.\n\nCrie um arquivo de texto chamado steam_appid.txt nesta pasta, contendo apenas o número 244210:\n\n{folder}\n\nClique em OK para tentar iniciar o jogo assim mesmo.")
+    } else {
+        format!("Windows did not let the launcher create steam_appid.txt. Without it, the race may not start.\n\nCreate a text file named steam_appid.txt in this folder, containing only the number 244210:\n\n{folder}\n\nClick OK to try starting the game anyway.")
+    };
+    #[cfg(windows)]
+    rfd::MessageDialog::new().set_title("Project CORSA").set_level(rfd::MessageLevel::Warning).set_description(&message).show();
+    #[cfg(not(windows))]
+    eprintln!("{message}");
+}
+
 pub fn launch(via: &Via, ac_root: &Path, race_ini: &str) -> Result<Option<std::process::Child>> {
     match via {
         Via::Acs => {
@@ -51,6 +77,9 @@ pub fn launch(via: &Via, ac_root: &Path, race_ini: &str) -> Result<Option<std::p
             }
             // Without Steam the game comes up as the plain version.
             crate::steam::ensure_ready()?;
+            if !ensure_steam_appid(ac_root) {
+                warn_missing_appid(ac_root);
+            }
             let child = Command::new(&exe).current_dir(ac_root).spawn()?;
             Ok(Some(child))
         }
@@ -82,4 +111,19 @@ mod tests {
         let raw = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
         assert_eq!(String::from_utf8(raw).unwrap(), "[RACE]\nTRACK=monza\n");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn steam_appid_file_is_created_and_repaired() {
+    let dir = std::env::temp_dir().join(format!("corsa_appid_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let read = || std::fs::read_to_string(dir.join("steam_appid.txt")).unwrap();
+    assert!(ensure_steam_appid(&dir));
+    assert!(!ensure_steam_appid(&dir.join("no_such_folder")));
+    assert_eq!(read(), "244210");
+    std::fs::write(dir.join("steam_appid.txt"), "480").unwrap();
+    ensure_steam_appid(&dir);
+    assert_eq!(read(), "244210");
+    std::fs::remove_dir_all(dir).unwrap();
 }
