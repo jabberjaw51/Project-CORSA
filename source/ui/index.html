@@ -1303,6 +1303,7 @@ const I18N = {
     tab_countries: "Countries",
     tab_tags: "Tags",
     tab_all: "All",
+    tab_new: "New",
     tab_brands: "Brands",
     tab_classes: "Classes",
     select_track: "SELECT TRACK",
@@ -1521,6 +1522,7 @@ const I18N = {
     tab_favorites: "★ Favorites",
     fav_tracks_hint: "Your favorite tracks (including tracks imported from Content Manager).",
     no_fav_tracks: "No favorite tracks yet. Import them from Content Manager in Garage or Settings.",
+    no_new_tracks: "No recently added tracks.",
     qr_ai_cm_preset: "CM Presets",
     qr_cm_preset_pick: "Choose a Content Manager Race Grid preset…",
     qr_cm_preset_none: "No Race Grid presets found in Content Manager.",
@@ -1967,6 +1969,7 @@ const I18N = {
     tab_countries: "Países",
     tab_tags: "Tags",
     tab_all: "Todas",
+    tab_new: "Novos",
     tab_brands: "Marcas",
     tab_classes: "Classes",
     select_track: "SELECIONAR PISTA",
@@ -2185,6 +2188,7 @@ const I18N = {
     tab_favorites: "★ Favoritas",
     fav_tracks_hint: "Suas pistas favoritas (incluindo as importadas do Content Manager).",
     no_fav_tracks: "Nenhuma pista favorita ainda. Importe do Content Manager pela Garagem ou Configurações.",
+    no_new_tracks: "Nenhuma pista nova adicionada recentemente.",
     qr_ai_cm_preset: "Presets do CM",
     qr_cm_preset_pick: "Escolha um preset de Grid do Content Manager…",
     qr_cm_preset_none: "Nenhum preset de Race Grid encontrado no Content Manager.",
@@ -3619,7 +3623,7 @@ async function pickTrack(done, initial) {
     done,
   };
   if (ctx && typeof ctx.mode === "string") {
-    const validModes = ["countries", "categories", "favorites", "tags", "all", "cat_world", "cat_original", "cat_city", "cat_rally", "cat_freeroam"];
+    const validModes = ["countries", "categories", "favorites", "tags", "all", "new", "cat_world", "cat_original", "cat_city", "cat_rally", "cat_freeroam"];
     const needsFilter = ctx.mode === "countries" || ctx.mode === "categories" || ctx.mode === "tags";
     if (validModes.includes(ctx.mode) && (!needsFilter || ctx.filter !== null)) {
       tb.mode = ctx.mode;
@@ -3660,8 +3664,9 @@ function tbFiltered() {
   const q = tb.search.trim().toLowerCase();
   const favs = new Set((S && S.favorite_tracks) || []);
   const directCat = tb.mode.startsWith("cat_") ? tb.mode.slice(4) : null;
-  return tb.tracks.filter((tr) => {
+  const list = tb.tracks.filter((tr) => {
     if (tb.mode === "favorites" && !favs.has(tr.id)) return false;
+    if (tb.mode === "new" && !tr.is_new) return false;
     if (directCat && (tr.category || "world") !== directCat) return false;
     if (tb.filter !== null) {
       if (tb.mode === "countries" && tr.country !== tb.filter) return false;
@@ -3672,6 +3677,10 @@ function tbFiltered() {
     const hay = `${tr.name} ${tr.id} ${tr.city} ${tr.country} ${displayCountry(tr.country)} ${tr.author || ""} ${(tr.tags || []).join(" ")}`.toLowerCase();
     return hay.includes(q);
   });
+  if (tb.mode === "new") {
+    list.sort((a, b) => ((b.created_ts || 0) - (a.created_ts || 0)) || cmCmp(a.name, b.name));
+  }
+  return list;
 }
 function tbDetHtml() {
   const { tr, lay } = tbSelected();
@@ -3758,7 +3767,7 @@ function tbRightListHtml() {
       <button type="button" class="tb-card-fav ${isFav ? "on" : ""}" data-tb-fav="${esc(tr.id)}" title="${esc(t(isFav ? "ctx_fav_rem" : "ctx_fav_add"))}">${isFav ? "★" : "☆"}</button>
       <div class="tb-card-bar">${flagImg}<b>${esc(tr.name)}</b>${tr.layouts.length > 1 ? `<span class="cnt">(${tr.layouts.length})</span>` : ""}</div>
     </div>`;
-  }).join("")}</div>` : `<div class="sub" style="padding:18px">${esc(tb.mode === "favorites" ? t("no_fav_tracks") : t("no_tracks_match"))}</div>`;
+  }).join("")}</div>` : `<div class="sub" style="padding:18px">${esc(tb.mode === "favorites" ? t("no_fav_tracks") : tb.mode === "new" ? t("no_new_tracks") : t("no_tracks_match"))}</div>`;
   if (rows.length > 600) h += `<div class="sub" style="padding:10px">${esc(t("more_refine", { n: rows.length - 600 }))}</div>`;
   return h;
 }
@@ -3770,6 +3779,7 @@ function tbScrollSelectedIntoView() {
 }
 function renderTrackBrowser() {
   const favCnt = ((S && S.favorite_tracks) || []).length;
+  const newCnt = tb.tracks.filter((tr) => tr.is_new).length;
   const backKey = tb.mode === "countries" ? "tb_back_countries" : tb.mode === "categories" ? "tb_back_categories" : "tb_back_tags";
   const filterTitle = tb.mode === "countries" ? displayCountry(tb.filter) : tb.mode === "categories" ? displayTrackCat(tb.filter) : tb.filter;
   const filterBar = tb.filter !== null
@@ -3784,6 +3794,7 @@ function renderTrackBrowser() {
     ["favorites", `${t("tab_favorites")} (${favCnt})`],
     ["tags", t("tab_tags")],
     ["all", t("tab_all")],
+    ["new", `${t("tab_new")} (${newCnt})`],
   ];
   const catTabBtns = GT_TRACK_CATS.map((c) => {
     const key = `cat_${c.id}`;

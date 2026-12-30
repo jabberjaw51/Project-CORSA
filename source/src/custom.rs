@@ -475,6 +475,8 @@ mod tests {
                 category: "world".into(),
                 tags: vec!["circuit".into()],
                 layouts: vec![LayoutInfo { id: "gp".into(), name: "Vallelunga GP".into(), length_m: Some(4085.0), pitboxes: Some(24), width: String::new(), description: String::new() }],
+                created_ts: 0,
+                is_new: false,
             },
             TrackInfo {
                 id: "ks_monza66".into(),
@@ -487,6 +489,8 @@ mod tests {
                 category: "world".into(),
                 tags: vec!["circuit".into()],
                 layouts: vec![LayoutInfo { id: String::new(), name: "Monza".into(), length_m: Some(5793.0), pitboxes: Some(24), width: String::new(), description: String::new() }],
+                created_ts: 0,
+                is_new: false,
             },
         ];
         let cars = vec![

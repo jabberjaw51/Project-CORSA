@@ -31,6 +31,8 @@ pub struct TrackInfo {
     pub category: String,
     pub tags: Vec<String>,
     pub layouts: Vec<LayoutInfo>,
+    pub created_ts: u64,
+    pub is_new: bool,
 }
 
 fn fold_char(c: char) -> char {
@@ -516,12 +518,26 @@ fn base_name(layout_name: &str) -> String {
     layout_name.split_once(" - ").map(|(a, _)| a).unwrap_or(layout_name).trim().to_string()
 }
 
+fn cm_new_period_secs() -> u64 {
+    let days = cm_values_path()
+        .and_then(|p| fs::read(&p).ok())
+        .and_then(|raw| decompress_cm_storage(&raw).ok())
+        .map(|t| parse_cm_new_period_days(&t))
+        .unwrap_or(7);
+    days.saturating_mul(86_400)
+}
+
 pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
     let dir = ac.join("content/tracks");
     let mut ids: Vec<String> = fs::read_dir(&dir)
         .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).collect())
         .unwrap_or_default();
     ids.sort();
+    let new_period_secs = cm_new_period_secs();
+    let now_ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let mut out = Vec::new();
     for id in ids {
         let (has_root, subs) = content::track_layouts(ac, &id);
@@ -588,6 +604,13 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
             .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect())
             .unwrap_or_default();
         let category = classify_track_category(&country, &display_name, &id, &tags, &layouts).to_string();
+        let created_ts = fs::metadata(dir.join(&id))
+            .ok()
+            .and_then(|m| m.created().ok().or_else(|| m.modified().ok()))
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let is_new = created_ts > 0 && now_ts.saturating_sub(created_ts) <= new_period_secs;
         out.push(TrackInfo {
             name: display_name,
             id,
@@ -599,6 +622,8 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
             category,
             tags,
             layouts,
+            created_ts,
+            is_new,
         });
     }
     out.sort_by(|a, b| cm_cmp(&a.name, &b.name));
