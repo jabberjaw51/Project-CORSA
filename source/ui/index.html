@@ -6259,8 +6259,8 @@ function wireGarage() {
       cardW = Math.min(MAX_CARD_W, Math.max(MIN_CARD_W, Math.floor((viewW - (visCols - 1) * CARD_GAP) / visCols)));
       cardStep = cardW + CARD_GAP;
       if (rows === 2) {
-        rowCols = Math.max(visCols, Math.ceil(list.length / 2));
-        totalCols = Math.min(list.length, rowCols);
+        totalCols = Math.ceil(list.length / 2);
+        rowCols = totalCols;
       } else {
         rowCols = list.length;
         totalCols = list.length;
@@ -6295,8 +6295,9 @@ function wireGarage() {
       let html = "";
       if (rows === 2) {
         for (let col = startCol; col < endCol; col++) {
-          if (col < list.length) html += cardHtml(list[col], col, 0);
-          const idx2 = rowCols + col;
+          const idx1 = col * 2;
+          if (idx1 < list.length) html += cardHtml(list[idx1], col, 0);
+          const idx2 = col * 2 + 1;
           if (idx2 < list.length) html += cardHtml(list[idx2], col, 1);
         }
       } else {
@@ -6310,7 +6311,7 @@ function wireGarage() {
     const initViewW = computeStripCols();
     if (G.stripAutoScroll) {
       const idx = Math.max(0, list.findIndex((c) => c.id === G.carId));
-      const col = rows === 2 ? (idx < rowCols ? idx : idx - rowCols) : idx;
+      const col = rows === 2 ? Math.floor(idx / 2) : idx;
       const maxLeft = Math.max(0, totalCols * cardStep - CARD_GAP - initViewW);
       strip.scrollLeft = Math.max(0, Math.min(maxLeft, col * cardStep - (initViewW - cardW) / 2));
       G.stripScrollLeft = strip.scrollLeft;
