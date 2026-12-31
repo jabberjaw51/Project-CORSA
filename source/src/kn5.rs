@@ -1355,7 +1355,7 @@ pub struct BuiltShowroomCar {
 
 fn is_glass_shader(shader: &str) -> bool {
     let sh = shader.to_ascii_lowercase();
-    sh.contains("windscreen") || sh.contains("glass") || sh.contains("perpixelalpha")
+    sh.contains("windscreen") || sh.contains("glass")
 }
 
 fn classify_material(m: &Kn5Material) -> &'static str {
@@ -1363,7 +1363,12 @@ fn classify_material(m: &Kn5Material) -> &'static str {
     let nm = m.name.to_ascii_lowercase();
     if is_glass_shader(&m.shader)
         || (m.blend_mode == 1
-            && (nm.contains("glass") || nm.contains("window") || nm.contains("windscreen") || nm.contains("lens") || nm.contains("visor")))
+            && (nm.contains("glass")
+                || nm.contains("window")
+                || nm.contains("windscreen")
+                || nm.contains("lens")
+                || nm.contains("visor")
+                || nm.contains("vetro")))
     {
         "glass"
     } else if sh.contains("tyre") || nm.contains("tyre") || nm.contains("tire") || nm.contains("rubber") {
@@ -2246,7 +2251,7 @@ pub fn pack_model_and_textures(
 // ------------------------------------------------------------------ On-disk mini 3D cache
 
 const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
-const DISK_CACHE_VER: u32 = 10;
+const DISK_CACHE_VER: u32 = 11;
 const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
 const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -3207,5 +3212,28 @@ mod tests {
             bb[1] > -0.20 && bb[1] < -0.08,
             "expected Porsche 993 GT2 minY at tire contact (~-0.14), not floating via orphan verts, got bbox={bb:?}"
         );
+    }
+
+    #[test]
+    fn real_trophy_truck_opaque_perpixelalpha_tires_render_solid_rubber() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/trophy_truck/trophytruck.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "trophy_truck", "OC3D").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let mats = hdr["materials"].as_array().unwrap();
+        let mut checked = 0usize;
+        for m in hdr["meshes"].as_array().unwrap() {
+            let name = m["name"].as_str().unwrap_or("");
+            if name.starts_with("TYRE_") {
+                checked += 1;
+                assert_eq!(m["transparent"].as_bool(), Some(false), "tire {name} should be opaque when blend_mode=0");
+                let mat = &mats[m["mat"].as_u64().unwrap() as usize];
+                assert_eq!(mat["kind"].as_str(), Some("rubber"), "tire {name} should classify as rubber, not glass");
+            }
+        }
+        assert_eq!(checked, 4, "expected 4 TYRE_* meshes on trophy_truck");
     }
 }
