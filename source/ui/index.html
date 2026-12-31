@@ -4191,8 +4191,18 @@ function cbPoolForMode() {
 function cbHasSidebar() {
   return cb && ["brands", "countries", "pinned", "classes", "tags"].includes(cb.mode);
 }
+function carBrandsOf(c) {
+  const primary = (c && c.brand) || t("other_brand");
+  const extras = (c && Array.isArray(c.extra_brands)) ? c.extra_brands : [];
+  if (!extras.length) return [primary];
+  const out = [primary];
+  for (const eb of extras) {
+    if (eb && eb !== primary && !out.includes(eb)) out.push(eb);
+  }
+  return out;
+}
 function cbKeys(c, bCountryMap) {
-  if (cb.mode === "brands") return [c.brand || t("other_brand")];
+  if (cb.mode === "brands") return carBrandsOf(c);
   if (cb.mode === "countries") {
     const b = c.brand || t("other_brand");
     return [(bCountryMap && bCountryMap.get(b)) || "Unknown"];
@@ -4212,8 +4222,11 @@ function hasCustomBrandIcon(brand) {
 function badgeScore(c, brand) {
   if (!c.badge_ok) return -1;
   let s = 10;
-  const rawEq = (c.raw_brand || "").trim().toLowerCase() === (brand || "").trim().toLowerCase();
+  const rb = (c.raw_brand || "").trim().toLowerCase();
+  const bl = (brand || "").trim().toLowerCase();
+  const rawEq = rb === bl || (bl === "urd" && (rb === "united racing design" || rb === "unitedracingdesign"));
   if (rawEq) s += 50;
+  if ((c.brand || "").trim().toLowerCase() === bl && (!Array.isArray(c.extra_brands) || !c.extra_brands.length)) s += 20;
   const auth = (c.author || "").trim().toLowerCase();
   if (auth.includes("kunos")) s += 80;
   if (c.id.startsWith("ks_")) s += 30;
@@ -4279,7 +4292,7 @@ function cbFiltered() {
     }
   }
   if (q) {
-    pool = pool.filter((c) => `${c.name} ${c.id} ${c.brand} ${c.raw_brand || ""} ${c.class} ${c.author || ""} ${(c.tags || []).join(" ")}`.toLowerCase().includes(q));
+    pool = pool.filter((c) => `${c.name} ${c.id} ${c.brand} ${(c.extra_brands || []).join(" ")} ${c.raw_brand || ""} ${c.class} ${c.author || ""} ${(c.tags || []).join(" ")}`.toLowerCase().includes(q));
   }
   return garageSortCars(pool);
 }
@@ -4918,11 +4931,13 @@ function garageHiddenCars() {
 function garageBrandCountryMap() {
   const byBrand = new Map();
   for (const c of garageVisibleCars()) {
-    const b = c.brand || t("other_brand");
-    let counts = byBrand.get(b);
-    if (!counts) { counts = new Map(); byBrand.set(b, counts); }
-    if (!isUnknownBrandCountry(c.country)) {
-      counts.set(c.country, (counts.get(c.country) || 0) + 1);
+    for (const b of carBrandsOf(c)) {
+      let counts = byBrand.get(b);
+      if (!counts) { counts = new Map(); byBrand.set(b, counts); }
+      // Only let primary-brand cars dictate a manufacturer's country so studio extras stay clean
+      if (b === (c.brand || t("other_brand")) && !isUnknownBrandCountry(c.country)) {
+        counts.set(c.country, (counts.get(c.country) || 0) + 1);
+      }
     }
   }
   const res = new Map();
@@ -5102,14 +5117,15 @@ function garageBrands(onlyCountry) {
   const m = new Map();
   const q = G.search.trim().toLowerCase();
   for (const c of garageVisibleCars()) {
-    const b = c.brand || t("other_brand");
-    if (onlyCountry !== undefined && (bMap.get(b) || "Unknown") !== onlyCountry) continue;
-    if (q && !(b + " " + c.name + " " + (c.raw_brand || "") + " " + c.id).toLowerCase().includes(q)) continue;
-    const e = m.get(b) || { count: 0, firstId: c.id, bestScore: -999 };
-    e.count++;
-    const sc = badgeScore(c, b);
-    if (sc > e.bestScore) { e.bestScore = sc; e.firstId = c.id; }
-    m.set(b, e);
+    for (const b of carBrandsOf(c)) {
+      if (onlyCountry !== undefined && (bMap.get(b) || "Unknown") !== onlyCountry) continue;
+      if (q && !(b + " " + c.name + " " + (c.raw_brand || "") + " " + (c.extra_brands || []).join(" ") + " " + c.id).toLowerCase().includes(q)) continue;
+      const e = m.get(b) || { count: 0, firstId: c.id, bestScore: -999 };
+      e.count++;
+      const sc = badgeScore(c, b);
+      if (sc > e.bestScore) { e.bestScore = sc; e.firstId = c.id; }
+      m.set(b, e);
+    }
   }
   return [...m.entries()].sort((a, b) => cmCmp(a[0], b[0]));
 }
@@ -5163,12 +5179,12 @@ function garageFilteredCars() {
   const filtered = pool.filter((c) => {
     if (G.mode === "countries" && G.brand === NATION_POPULAR_KEY && G.country !== null) {
       if (!isNationPopularCar(c, G.country)) return false;
-    } else if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null && (c.brand || t("other_brand")) !== G.brand) {
+    } else if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null && !carBrandsOf(c).includes(G.brand)) {
       return false;
     }
     if (G.mode === "classes" && G.cls !== null && (c.class || "–") !== G.cls) return false;
     if (G.mode === "favorites" && !favs.has(c.id)) return false;
-    if (q && !(c.name + " " + c.id + " " + c.brand + " " + (c.raw_brand || "") + " " + c.class + " " + (c.raw_class || "")).toLowerCase().includes(q)) return false;
+    if (q && !(c.name + " " + c.id + " " + c.brand + " " + (c.extra_brands || []).join(" ") + " " + (c.raw_brand || "") + " " + c.class + " " + (c.raw_class || "")).toLowerCase().includes(q)) return false;
     return true;
   });
   return garageSortCars(filtered);
@@ -5840,7 +5856,7 @@ function garageScreen() {
       <span class="sub" style="margin-left:auto;font-variant-numeric:tabular-nums"><b style="color:#fff">${carIdx + 1}</b> / ${list.length}</span>
     </div>`;
   } else if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null) {
-    const brandCars = garageVisibleCars().filter((c) => (c.brand || t("other_brand")) === G.brand);
+    const brandCars = garageVisibleCars().filter((c) => carBrandsOf(c).includes(G.brand));
     let badgeCarId = sel.id, bestSc = -999;
     const countryCounts = new Map();
     for (const c of brandCars) {
@@ -6910,7 +6926,7 @@ async function openTransferBrandModal(carId) {
       cat.cars = null;
       await loadCars();
       if (G.mode === "brands" && G.brand !== null) {
-        const remaining = garageVisibleCars().filter((c) => (c.brand || t("other_brand")) === G.brand);
+        const remaining = garageVisibleCars().filter((c) => carBrandsOf(c).includes(G.brand));
         if (!remaining.length) {
           G.brand = newBrand;
           G.carId = carId;
@@ -7097,7 +7113,7 @@ function openBrandContextMenu(x, y, brand) {
 
 function openBrandIconCarModal(brand) {
   if (!brand) return;
-  const cars = (cat.cars || []).filter((c) => !c.variant_of && c.badge_ok && (c.brand || t("other_brand")) === brand);
+  const cars = (cat.cars || []).filter((c) => !c.variant_of && c.badge_ok && carBrandsOf(c).includes(brand));
   cars.sort((a, b) => badgeScore(b, brand) - badgeScore(a, brand) || cmCmp(a.name, b.name));
   const pickFromFile = async () => {
     try {

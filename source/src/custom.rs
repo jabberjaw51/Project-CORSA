@@ -501,6 +501,7 @@ mod tests {
                 name: "Toyota GT86".into(),
                 brand: "Toyota".into(),
                 raw_brand: "Toyota".into(),
+                extra_brands: vec![],
                 class: "GT4 / Cup".into(),
                 raw_class: "race".into(),
                 tags: vec!["cup".into()],

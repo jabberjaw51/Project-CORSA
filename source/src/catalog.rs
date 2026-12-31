@@ -177,6 +177,8 @@ pub struct CarInfo {
     pub name: String,
     pub brand: String,
     pub raw_brand: String,
+    #[serde(default)]
+    pub extra_brands: Vec<String>,
     pub class: String,
     pub raw_class: String,
     pub tags: Vec<String>,
@@ -722,6 +724,7 @@ const KNOWN_BRANDS: &[(&str, &[&str])] = &[
     ("Hot Wheels", &["hot wheels", "hotwheels", "teku", "silencerz", "street breed", "wave rippers", "roadbeast", "racing drone", "metal maniacs", "dune ratz", "scorchers"]),
     ("Hyundai", &["hyundai"]),
     ("Infiniti", &["infiniti"]),
+    ("Isotta Fraschini", &["isotta fraschini", "isottisotta franchini", "isotta"]),
     ("Isuzu", &["isuzu"]),
     ("Italdesign", &["italdesign"]),
     ("Jaguar", &["jaguar"]),
@@ -738,6 +741,7 @@ const KNOWN_BRANDS: &[(&str, &[&str])] = &[
     ("Lexus", &["lexus"]),
     ("Ligier", &["ligier"]),
     ("Lincoln", &["lincoln"]),
+    ("Lister", &["lister"]),
     ("Lola", &["lola"]),
     ("Lotus", &["lotus"]),
     ("Lynk & Co", &["lynk & co", "lynk&co", "lynk"]),
@@ -776,6 +780,7 @@ const KNOWN_BRANDS: &[(&str, &[&str])] = &[
     ("Proton", &["proton"]),
     ("Radical", &["radical"]),
     ("RAM", &["ram"]),
+    ("Rebellion", &["rebellion"]),
     ("Red Bull", &["red bull", "redbull", "racing bulls", "alphatauri", "toro rosso"]),
     ("Renault", &["renault"]),
     ("Rimac", &["rimac"]),
@@ -820,14 +825,15 @@ const MODEL_BRAND_HINTS: &[(&str, &str)] = &[
     ("adonis", "Aston Martin"), ("arthur merlin", "Aston Martin"), ("vantage", "Aston Martin"), ("dbr9", "Aston Martin"), ("valkyrie", "Aston Martin"),
     ("furiano", "Ferrari"), ("ferrenzo", "Ferrari"), ("ferruccio", "Ferrari"), ("330 p2", "Ferrari"), ("330p2", "Ferrari"), ("248 f1", "Ferrari"), ("f2004", "Ferrari"), ("sf70", "Ferrari"), ("sf15", "Ferrari"), ("laferrari", "Ferrari"), ("458", "Ferrari"), ("488", "Ferrari"), ("296 gt3", "Ferrari"), ("f40", "Ferrari"), ("f50", "Ferrari"), ("enzo", "Ferrari"), ("testarossa", "Ferrari"),
     ("lanzo", "Lamborghini"), ("huracan", "Lamborghini"), ("gallardo", "Lamborghini"), ("aventador", "Lamborghini"), ("diablo", "Lamborghini"), ("murcielago", "Lamborghini"), ("countach", "Lamborghini"), ("revuelto", "Lamborghini"),
-    ("macca", "McLaren"), ("720s", "McLaren"), ("650s", "McLaren"), ("mp4-", "McLaren"), ("senna", "McLaren"), ("f1 gtr", "McLaren"),
-    ("mercer", "Mercedes-Benz"), ("amg gt", "Mercedes-Benz"), ("sls amg", "Mercedes-Benz"), ("190e", "Mercedes-Benz"), ("clk gtr", "Mercedes-Benz"),
+    ("macca", "McLaren"), ("mclenna", "McLaren"), ("720s", "McLaren"), ("650s", "McLaren"), ("mp4-", "McLaren"), ("senna", "McLaren"), ("f1 gtr", "McLaren"),
+    ("mercer", "Mercedes-Benz"), ("maures", "Mercedes-Benz"), ("amg gt", "Mercedes-Benz"), ("sls amg", "Mercedes-Benz"), ("190e", "Mercedes-Benz"), ("clk gtr", "Mercedes-Benz"),
     ("lux v8", "Lexus"), ("lfa", "Lexus"), ("rc f", "Lexus"), ("is300", "Lexus"),
-    ("callahan", "Cadillac"), ("v-series.r", "Cadillac"), ("cts-v", "Cadillac"),
-    ("cortex", "Ford"), ("fortix", "Ford"), ("mustang", "Ford"), ("gt40", "Ford"), ("escort", "Ford"), ("sierra", "Ford"), ("focus", "Ford"), ("fiesta", "Ford"), ("mondeo", "Ford"),
-    ("hyperion", "Chevrolet"), ("corvette", "Chevrolet"), ("camaro", "Chevrolet"), ("chevelle", "Chevrolet"), ("impala", "Chevrolet"), ("opala", "Chevrolet"), ("caravan", "Chevrolet"), ("chevette", "Chevrolet"), ("montana", "Chevrolet"), ("cruze", "Chevrolet"), ("tracker", "Chevrolet"), ("celta", "Chevrolet"), ("kadett", "Chevrolet"), ("monza", "Chevrolet"), ("silverado", "Chevrolet"),
-    ("silvia", "Nissan"), ("180sx", "Nissan"), ("200sx", "Nissan"), ("240sx", "Nissan"), ("s13", "Nissan"), ("s14", "Nissan"), ("s15", "Nissan"), ("skyline", "Nissan"), ("gt-r", "Nissan"), ("r32", "Nissan"), ("r33", "Nissan"), ("r34", "Nissan"), ("r35", "Nissan"), ("350z", "Nissan"), ("370z", "Nissan"), ("laurel", "Nissan"), ("cefiro", "Nissan"), ("gojira", "Nissan"),
-    ("supra", "Toyota"), ("chaser", "Toyota"), ("jzx90", "Toyota"), ("jzx100", "Toyota"), ("jzx110", "Toyota"), ("ae86", "Toyota"), ("corolla", "Toyota"), ("gt86", "Toyota"), ("gr86", "Toyota"), ("mr2", "Toyota"), ("altezza", "Toyota"), ("celica", "Toyota"), ("camry", "Toyota"), ("yaris", "Toyota"), ("hilux", "Toyota"), ("ts040", "Toyota"), ("ts050", "Toyota"), ("gr010", "Toyota"),
+    ("callahan", "Cadillac"), ("cadenza", "Cadillac"), ("v-series.r", "Cadillac"), ("cts-v", "Cadillac"),
+    ("hyperion", "Ford"), ("fortix", "Ford"), ("mustang", "Ford"), ("gt40", "Ford"), ("escort", "Ford"), ("sierra", "Ford"), ("focus", "Ford"), ("fiesta", "Ford"), ("mondeo", "Ford"),
+    ("cortex", "Chevrolet"), ("chevrette", "Chevrolet"), ("cherette", "Chevrolet"), ("corvette", "Chevrolet"), ("camaro", "Chevrolet"), ("chevelle", "Chevrolet"), ("impala", "Chevrolet"), ("opala", "Chevrolet"), ("caravan", "Chevrolet"), ("chevette", "Chevrolet"), ("montana", "Chevrolet"), ("cruze", "Chevrolet"), ("tracker", "Chevrolet"), ("celta", "Chevrolet"), ("kadett", "Chevrolet"), ("monza", "Chevrolet"), ("silverado", "Chevrolet"),
+    ("nisumo", "Nissan"), ("silvia", "Nissan"), ("180sx", "Nissan"), ("200sx", "Nissan"), ("240sx", "Nissan"), ("s13", "Nissan"), ("s14", "Nissan"), ("s15", "Nissan"), ("skyline", "Nissan"), ("gt-r", "Nissan"), ("r32", "Nissan"), ("r33", "Nissan"), ("r34", "Nissan"), ("r35", "Nissan"), ("350z", "Nissan"), ("370z", "Nissan"), ("laurel", "Nissan"), ("cefiro", "Nissan"), ("gojira", "Nissan"),
+    ("toyama", "Toyota"), ("moyoda", "Toyota"), ("supra", "Toyota"), ("chaser", "Toyota"), ("jzx90", "Toyota"), ("jzx100", "Toyota"), ("jzx110", "Toyota"), ("ae86", "Toyota"), ("corolla", "Toyota"), ("gt86", "Toyota"), ("gr86", "Toyota"), ("mr2", "Toyota"), ("altezza", "Toyota"), ("celica", "Toyota"), ("camry", "Toyota"), ("yaris", "Toyota"), ("hilux", "Toyota"), ("ts040", "Toyota"), ("ts050", "Toyota"), ("gr010", "Toyota"),
+    ("akuro", "Acura"), ("arden", "Acura"),
     ("rx-7", "Mazda"), ("rx7", "Mazda"), ("rx-8", "Mazda"), ("rx8", "Mazda"), ("mx-5", "Mazda"), ("mx5", "Mazda"), ("miata", "Mazda"), ("787b", "Mazda"),
     ("civic", "Honda"), ("s2000", "Honda"), ("nsx", "Honda"), ("integra", "Honda"), ("accord", "Honda"), ("prelude", "Honda"), ("crx", "Honda"),
     ("impreza", "Subaru"), ("wrx", "Subaru"), ("brz", "Subaru"),
@@ -839,8 +845,11 @@ const MODEL_BRAND_HINTS: &[(&str, &str)] = &[
     ("renoir", "Renault"), ("clio", "Renault"), ("megane", "Renault"), ("mégane", "Renault"), ("sandero", "Renault"),
     ("pageau", "Peugeot"), ("206", "Peugeot"), ("207", "Peugeot"), ("208", "Peugeot"), ("306", "Peugeot"), ("406", "Peugeot"), ("905", "Peugeot"), ("908", "Peugeot"),
     ("vorax", "Vauxhall"), ("vectra", "Vauxhall"), ("cavalier", "Vauxhall"),
+    ("vokker", "Volvo"),
     ("commodore", "Holden"), ("monaro", "Holden"),
-    ("giulietta", "Alfa Romeo"), ("giulia", "Alfa Romeo"), ("155", "Alfa Romeo"), ("4c", "Alfa Romeo"), ("8c", "Alfa Romeo"),
+    ("alfio romani", "Alfa Romeo"), ("alfio", "Alfa Romeo"), ("giulietta", "Alfa Romeo"), ("giulia", "Alfa Romeo"), ("155", "Alfa Romeo"), ("4c", "Alfa Romeo"), ("8c", "Alfa Romeo"),
+    ("isola santini", "Isotta Fraschini"),
+    ("revenga", "Rebellion"),
     ("stratos", "Lancia"), ("delta", "Lancia"), ("037", "Lancia"),
     ("elantra", "Hyundai"), ("i20", "Hyundai"), ("i30", "Hyundai"), ("veloster", "Hyundai"), ("hb20", "Hyundai"),
     ("corsa", "Opel"), ("astra", "Opel"), ("calibra", "Opel"), ("kadett", "Opel"),
@@ -933,7 +942,8 @@ fn is_placeholder_or_modder_brand(raw: &str) -> bool {
     const NOISE: &[&str] = &[
         "none", "n/a", "na", "unknown", "-", "other", "misc", "custom",
         "traffic", "tráfego", "trafego",
-        "race sim studio", "rss", "vrc", "urd", "mnba", "getturbo", "nstyle", "gravygarage",
+        "race sim studio", "rss", "vrc", "f1 vrc", "urd", "united racing design", "unitedracingdesign",
+        "mnba", "getturbo", "nstyle", "gravygarage", "t5",
         "wdts", "wdt", "vdc", "bcrcmods", "bcrc", "bsr", "asr", "gtc60", "wsc60", "drm",
         "btcc", "endurancegt", "fast and furious", "delinquent street shootout", "tandobuddies",
         "nohesi", "srp", "acf", "actk", "acfl", "ex-mods", "exmods", "sim dream", "simdream",
@@ -965,6 +975,90 @@ fn title_case_brand(s: &str) -> String {
             .join(" ");
     }
     trimmed.to_string()
+}
+
+/// Fictional codenames used exclusively by Race Sim Studio (RSS), VRC Modding Team, and United Racing Design (URD).
+/// Scoped to those studios so common words ("tornado", "shadow", "mare", "aura", "aero", "dagger", "venom", etc.)
+/// never misclassify unrelated cars (e.g. Berta Tornado SP, Shadow's Garage Camaro).
+const STUDIO_CODENAME_BRANDS: &[(&str, &str)] = &[
+    ("ferruccio", "Ferrari"), ("furiano", "Ferrari"), ("ferrenzo", "Ferrari"),
+    ("protech", "Porsche"), ("darche", "Porsche"),
+    ("bayer", "BMW"), ("bayro", "BMW"), ("beamer", "BMW"), ("bevor", "BMW"),
+    ("mercer", "Mercedes-Benz"), ("maures", "Mercedes-Benz"),
+    ("auriel", "Audi"), ("aura", "Audi"), ("aero", "Audi"),
+    ("lanzo", "Lamborghini"),
+    ("macca", "McLaren"), ("mclenna", "McLaren"),
+    ("adonis", "Aston Martin"), ("arthur merlin", "Aston Martin"), ("urd egt am", "Aston Martin"),
+    ("callahan", "Cadillac"), ("cadenza", "Cadillac"),
+    ("cortex", "Chevrolet"), ("chevrette", "Chevrolet"), ("cherette", "Chevrolet"), ("michigan", "Chevrolet"),
+    ("hyperion", "Ford"), ("fortix", "Ford"), ("mare", "Ford"), ("detroit", "Ford"),
+    ("vortex", "Dodge"), ("dagger", "Dodge"), ("venom", "Dodge"), ("vider", "Dodge"),
+    ("tornado", "Lister"),
+    ("shadow", "Saleen"),
+    ("nisumo", "Nissan"), ("gojira", "Nissan"), ("shiro", "Nissan"),
+    ("toyama", "Toyota"), ("moyoda", "Toyota"),
+    ("arden", "Acura"), ("akuro", "Acura"),
+    ("lux v8", "Lexus"), ("lux", "Lexus"),
+    ("alfio romani", "Alfa Romeo"), ("alfio", "Alfa Romeo"),
+    ("pageau", "Peugeot"),
+    ("renoir", "Renault"),
+    ("vorax", "Vauxhall"),
+    ("vokker", "Volvo"),
+    ("isola", "Isotta Fraschini"),
+    ("revenga", "Rebellion"), ("revolution", "Rebellion"),
+    ("loire07", "Oreca"), ("loire", "Oreca"),
+    ("px320", "Ligier"),
+];
+
+/// Identifies if a car is a Race Sim Studio (RSS), VRC, or United Racing Design (URD) mod
+/// so it can be linked to its real manufacturer while ALSO remaining browsable under its studio brand.
+pub fn detect_studio_brand(raw_brand: &str, car_id: &str, author: &str) -> Option<&'static str> {
+    let rb = raw_brand.trim().to_lowercase();
+    let id = car_id.trim().to_lowercase();
+    let au = author.trim().to_lowercase();
+
+    if au.contains("race sim studio")
+        || rb == "race sim studio"
+        || rb == "rss"
+        || id.starts_with("rss_")
+    {
+        return Some("Race Sim Studio");
+    }
+    if au.contains("vrc")
+        || au.contains("virtual racing cars")
+        || rb == "vrc"
+        || rb.starts_with("f1 vrc")
+        || id.starts_with("vrc_")
+    {
+        return Some("VRC");
+    }
+    if au.contains("united racing design")
+        || au.contains("unitedracingdesign")
+        || rb == "united racing design"
+        || rb == "unitedracingdesign"
+        || id.starts_with("urd_")
+    {
+        return Some("URD");
+    }
+    None
+}
+
+/// Resolves the real vehicle manufacturer for an RSS/VRC/URD car from explicit names or fictional codenames.
+pub fn resolve_studio_real_brand(raw_brand: &str, car_id: &str, car_name: &str, tags: &[String]) -> Option<&'static str> {
+    if let Some(canon) = match_known_brand_exact(raw_brand) {
+        return Some(canon);
+    }
+    let combined = format!("{raw_brand} {car_name} {car_id} {}", tags.join(" "));
+    if let Some(canon) = detect_brand_in_text(&combined, false) {
+        return Some(canon);
+    }
+    let lower = combined.to_lowercase().replace('_', " ").replace('-', " ");
+    for (code, canon) in STUDIO_CODENAME_BRANDS {
+        if has_word(&lower, code) {
+            return Some(canon);
+        }
+    }
+    detect_brand_in_text(&combined, true)
 }
 
 /// Unifies duplicate brand spellings ("OPEL"/"Opel", "Nissan"/"nissan", "VW"/"Volkswagen",
@@ -1114,7 +1208,7 @@ pub fn is_traffic_car(id: &str, name: &str, raw_brand: &str, raw_class: &str, ta
 pub fn brand_country(brand: &str) -> Option<&'static str> {
     match brand.trim().to_lowercase().as_str() {
         "abarth" | "alfa romeo" | "autobianchi" | "cizeta" | "dallara" | "de tomaso" | "ferrari" | "fiat"
-        | "italdesign" | "lamborghini" | "lancia" | "maserati" | "pagani" | "pininfarina"
+        | "isotta fraschini" | "italdesign" | "lamborghini" | "lancia" | "maserati" | "pagani" | "pininfarina"
         | "tatuus" | "ducati" | "aprilia" | "mv agusta" | "osella" | "bizzarrini" | "mazzanti" => Some("Italy"),
         "alpina" | "audi" | "bmw" | "gumpert" | "mercedes-benz" | "opel" | "porsche" | "ruf"
         | "smart" | "volkswagen" | "wiesmann" | "apollo" | "man" | "borgward" | "nsu" | "trabant" => Some("Germany"),
@@ -1147,7 +1241,7 @@ pub fn brand_country(brand: &str) -> Option<&'static str> {
         "byd" | "geely" | "mg motor" | "nio" | "xiaomi" | "lynk & co" | "hongqi" | "chery" | "gwm" | "hipole vento" | "hipole" => Some("China"),
         "dacia" => Some("Romania"),
         "zenvo" => Some("Denmark"),
-        "sauber" => Some("Switzerland"),
+        "sauber" | "rebellion" => Some("Switzerland"),
         "proton" => Some("Malaysia"),
         "tata" | "mahindra" => Some("India"),
         "vuht" | "vuhl" | "mastretta" => Some("Mexico"),
@@ -1165,12 +1259,27 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
             let skins = content::skins(ac, &c.id);
             let raw_brand = c.brand.trim().to_string();
             let raw_class = c.class.clone().unwrap_or_default().trim().to_string();
+            let studio = detect_studio_brand(&raw_brand, &c.id, &c.author);
             let brand = cfg
                 .brand_overrides
                 .get(&c.id)
                 .cloned()
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| normalize_brand(&raw_brand, &c.id, &c.name, &c.tags));
+                .unwrap_or_else(|| {
+                    if let Some(st) = studio {
+                        if let Some(real) = resolve_studio_real_brand(&raw_brand, &c.id, &c.name, &c.tags) {
+                            real.to_string()
+                        } else {
+                            st.to_string()
+                        }
+                    } else {
+                        normalize_brand(&raw_brand, &c.id, &c.name, &c.tags)
+                    }
+                });
+            let extra_brands = match studio {
+                Some(st) if !brand.eq_ignore_ascii_case(st) => vec![st.to_string()],
+                _ => Vec::new(),
+            };
             let class = normalize_class(&raw_class, &brand, &c.id, &c.name, &c.tags, c.bhp);
             let is_traffic = is_traffic_car(&c.id, &c.name, &raw_brand, &raw_class, &c.tags);
             let car_dir = ac.join("content/cars").join(&c.id);
@@ -1182,10 +1291,13 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            let country = canonical_real_country(&c.country)
-                .or_else(|| brand_country(&brand))
-                .unwrap_or("N/A")
-                .to_string();
+            let country = if studio.is_some() && !extra_brands.is_empty() {
+                brand_country(&brand).or_else(|| canonical_real_country(&c.country))
+            } else {
+                canonical_real_country(&c.country).or_else(|| brand_country(&brand))
+            }
+            .unwrap_or("N/A")
+            .to_string();
             CarInfo {
                 class,
                 raw_class,
@@ -1200,6 +1312,7 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
                 name: c.name,
                 brand,
                 raw_brand,
+                extra_brands,
                 tags: c.tags,
                 year: c.year,
                 author: c.author,
@@ -2500,6 +2613,34 @@ mod tests {
         assert_eq!(normalize_brand("Roadbeast", "hwzotic", "Hot Wheels - HW35 Roadbeast: Zotic", &[]), "Hot Wheels");
         assert_eq!(normalize_brand("HiPole Vento", "hipole_vento_uno", "Vento Uno", &[]), "HiPole Vento");
         assert_eq!(normalize_brand("VentoMotors", "ventomotors_uno_concept", "VentoMotors Uno Prototype", &[]), "VentoMotors");
+        // RSS / VRC / URD fictional codenames resolve to real brands while keeping studio dual-brand
+        assert_eq!(detect_studio_brand("Race Sim Studio", "rss_gt_tornado_v12", "Race Sim Studio"), Some("Race Sim Studio"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gt_tornado_v12", "GT Tornado V12", &[]), Some("Lister"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gt_shadow_v8", "GT Shadow V8", &[]), Some("Saleen"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gt_vortex_v10", "GT Vortex V10", &[]), Some("Dodge"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gtm_cortex_v8", "GT-M Cortex V8", &[]), Some("Chevrolet"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gtm_hyperion_v8", "GT-M Hyperion V8", &[]), Some("Ford"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gtm_aero_v10_evo2", "GT-M Aero V10 Evo2", &[]), Some("Audi"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gtm_akuro_v6_evo2", "GT-M Akuro V6 Evo2", &[]), Some("Acura"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_lmgt_nisumo_r39_v8", "LMGT Nisumo R39 V8", &[]), Some("Nissan"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_lmgt_toyama_2zero_v8", "LMGT Toyama 2-Zero V8", &[]), Some("Toyota"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_pt_2024_cadenza", "Cadenza V", &[]), Some("Cadillac"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_pt_2024_arden", "Arden V24", &[]), Some("Acura"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_arc_ta2_chevrette", "TA2 Chevrette", &[]), Some("Chevrolet"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_arc_ta2_dagger", "TA2 Dagger", &[]), Some("Dodge"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_arc_ta2_mare", "TA2 Mare", &[]), Some("Ford"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_erc_1998_alfio", "Alfio Romani 56", &[]), Some("Alfa Romeo"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_erc_1998_pageau", "Pageau 46", &[]), Some("Peugeot"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_erc_1994_vokker", "Vokker 85", &[]), Some("Volvo"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_formula_alpha_2007_mc22", "McLenna MC22", &[]), Some("McLaren"));
+        assert_eq!(resolve_studio_real_brand("T5 2015", "urd_t5_aura_2015", "T5 Aura 2015", &[]), Some("Audi"));
+        assert_eq!(resolve_studio_real_brand("T5 2015", "urd_t5_maures_2015", "T5 Maures 2015", &[]), Some("Mercedes-Benz"));
+        assert_eq!(resolve_studio_real_brand("EnduranceGT", "urd_egt_venom", "Dodge Vider Endurance GT", &[]), Some("Dodge"));
+        assert_eq!(resolve_studio_real_brand("IsottIsotta Franchini", "vrc_pt_2024_isola_csp", "Isotta Fraschini Tipo 6", &[]), Some("Isotta Fraschini"));
+        // Unrelated cars with words like "Tornado" or "Shadow" are NOT hijacked
+        assert_eq!(detect_studio_brand("Berta", "dj_berta_tornado_sp", "Daniel Jimenez"), None);
+        assert_eq!(normalize_brand("Berta", "dj_berta_tornado_sp", "Berta Tornado SP", &[]), "Berta");
+        assert_eq!(detect_studio_brand("URD", "gtsupreme_groupC_urd_c81_83LM", "TonyBarracuda"), None);
         assert_eq!(normalize_class("BCRC GT3", "Aston Martin", "rss_gtm_adonis_v8_evo", "Aston Martin Vantage GT3 EVO", &[], Some(550.0)), "GT3");
         assert_eq!(normalize_class("street drift", "Nissan", "wdts_nissan_180sx", "Nissan 180SX WDT Street", &[], Some(320.0)), "Drift");
         assert_eq!(normalize_class("Group C", "Porsche", "ks_porsche_962c", "Porsche 962C", &[], Some(680.0)), "Prototypes / LMP");
@@ -2597,6 +2738,7 @@ mod tests {
             name: "VRC Formula Alpha 2025".into(),
             brand: "Formula".into(),
             raw_brand: "VRC".into(),
+            extra_brands: vec![],
             class: "Formula".into(),
             raw_class: "race".into(),
             tags: vec!["#NFS".into(), "f1".into()],
