@@ -1585,9 +1585,76 @@ struct EmitCtx<'a> {
     hide_patterns: &'a [String],
     out_meshes: &'a mut Vec<OutMesh>,
     bin_buf: &'a mut Vec<u8>,
-    bbox: &'a mut [f32; 6],
-    has_bbox: &'a mut bool,
+    mesh_bounds: &'a mut Vec<([f32; 3], [f32; 3], usize)>,
     tri_count: &'a mut usize,
+}
+
+fn compute_robust_bbox(bounds: &[([f32; 3], [f32; 3], usize)]) -> [f32; 6] {
+    let default_bbox = [-1.0, 0.0, -2.0, 1.0, 1.2, 2.0];
+    // Filter out collapsed/degenerate point-meshes and extreme >20m stray artifacts
+    let valid: Vec<&([f32; 3], [f32; 3], usize)> = bounds
+        .iter()
+        .filter(|(mn, mx, vc)| {
+            *vc > 0
+                && mn.iter().all(|v| v.is_finite() && v.abs() < 20.0)
+                && mx.iter().all(|v| v.is_finite() && v.abs() < 20.0)
+                && ((mx[0] - mn[0]) + (mx[1] - mn[1]) + (mx[2] - mn[2])) > 1e-3
+        })
+        .collect();
+    if valid.is_empty() {
+        return default_bbox;
+    }
+    let total_v: usize = valid.iter().map(|(_, _, vc)| *vc).sum();
+    let wmedian = |axis: usize| -> f32 {
+        let mut pts: Vec<(f32, usize)> = valid.iter().map(|(mn, mx, vc)| ((mn[axis] + mx[axis]) * 0.5, *vc)).collect();
+        pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let half = total_v / 2;
+        let mut acc = 0usize;
+        for (val, w) in pts {
+            acc += w;
+            if acc >= half {
+                return val;
+            }
+        }
+        0.0
+    };
+    let med = [wmedian(0), wmedian(1), wmedian(2)];
+    let mut bbox = [f32::INFINITY, f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    let mut used = false;
+    for (mn, mx, vc) in &valid {
+        let small = *vc * 20 < total_v; // < 5% of total vertices
+        let cx = (mn[0] + mx[0]) * 0.5;
+        let cy = (mn[1] + mx[1]) * 0.5;
+        let cz = (mn[2] + mx[2]) * 0.5;
+        let outlier = small
+            && ((cx - med[0]).abs() > 3.5
+                || (cy - med[1]) > 3.0
+                || (cy - med[1]) < -2.2
+                || (cz - med[2]).abs() > 5.5
+                || (mx[0] - med[0]).abs() > 4.2
+                || (mn[0] - med[0]).abs() > 4.2
+                || (mx[1] - med[1]) > 3.8
+                || (mn[1] - med[1]) < -2.5
+                || (mx[2] - med[2]).abs() > 6.5
+                || (mn[2] - med[2]).abs() > 6.5);
+        if outlier {
+            continue;
+        }
+        for k in 0..3 {
+            bbox[k] = bbox[k].min(mn[k]);
+            bbox[k + 3] = bbox[k + 3].max(mx[k]);
+        }
+        used = true;
+    }
+    if !used {
+        for (mn, mx, _) in &valid {
+            for k in 0..3 {
+                bbox[k] = bbox[k].min(mn[k]);
+                bbox[k + 3] = bbox[k + 3].max(mx[k]);
+            }
+        }
+    }
+    if bbox[0].is_finite() { bbox } else { default_bbox }
 }
 
 fn emit_node(node: &Kn5Node, parent: &[f32; 16], ctx: &mut EmitCtx<'_>) {
@@ -1635,18 +1702,7 @@ fn emit_node(node: &Kn5Node, parent: &[f32; 16], ctx: &mut EmitCtx<'_>) {
                     }
                 }
                 if local_min[0].is_finite() && !transparent {
-                    // Ignore freak outlier meshes > 20m away from origin
-                    if local_max[0].abs() < 20.0 && local_max[1].abs() < 20.0 && local_max[2].abs() < 20.0 {
-                        if !*ctx.has_bbox {
-                            *ctx.bbox = [local_min[0], local_min[1], local_min[2], local_max[0], local_max[1], local_max[2]];
-                            *ctx.has_bbox = true;
-                        } else {
-                            for k in 0..3 {
-                                ctx.bbox[k] = ctx.bbox[k].min(local_min[k]);
-                                ctx.bbox[k + 3] = ctx.bbox[k + 3].max(local_max[k]);
-                            }
-                        }
-                    }
+                    ctx.mesh_bounds.push((local_min, local_max, mesh.verts.len()));
                 }
 
                 let i_off = ctx.bin_buf.len();
@@ -1766,8 +1822,7 @@ pub fn build_showroom_car_opts(
     let mut all_materials: Vec<OutMaterial> = Vec::new();
     let mut out_meshes: Vec<OutMesh> = Vec::new();
     let mut bin_buf: Vec<u8> = Vec::new();
-    let mut bbox = [-1.0, 0.0, -2.0, 1.0, 1.2, 2.0];
-    let mut has_bbox = false;
+    let mut mesh_bounds: Vec<([f32; 3], [f32; 3], usize)> = Vec::new();
     let mut tri_count = 0usize;
 
     let mut base_hide = csp.hide_base.clone();
@@ -1820,8 +1875,7 @@ pub fn build_showroom_car_opts(
             hide_patterns: &base_hide,
             out_meshes: &mut out_meshes,
             bin_buf: &mut bin_buf,
-            bbox: &mut bbox,
-            has_bbox: &mut has_bbox,
+            mesh_bounds: &mut mesh_bounds,
             tri_count: &mut tri_count,
         };
         emit_node(&primary.root, &IDENTITY, &mut ctx);
@@ -1835,12 +1889,13 @@ pub fn build_showroom_car_opts(
             hide_patterns: &csp.hide_all,
             out_meshes: &mut out_meshes,
             bin_buf: &mut bin_buf,
-            bbox: &mut bbox,
-            has_bbox: &mut has_bbox,
+            mesh_bounds: &mut mesh_bounds,
             tri_count: &mut tri_count,
         };
         emit_node(&ins.root, world, &mut ctx);
     }
+
+    let bbox = compute_robust_bbox(&mesh_bounds);
 
     if out_meshes.is_empty() {
         bail!("no renderable meshes in {}", primary_name);
@@ -2115,7 +2170,7 @@ pub fn pack_model_and_textures(
 // ------------------------------------------------------------------ On-disk mini 3D cache
 
 const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
-const DISK_CACHE_VER: u32 = 6;
+const DISK_CACHE_VER: u32 = 7;
 const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
 const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -2945,5 +3000,21 @@ mod tests {
             .find(|m| m["name"].as_str() == Some("EXT_CARPAINT"))
             .expect("missing EXT_CARPAINT material");
         assert_eq!(paint_mat["kind"].as_str(), Some("paint"));
+    }
+
+    #[test]
+    fn real_nissan_pulsar_ignores_floating_outlier_mesh_in_bbox() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/jtc_bk_nissan_pulsar_gtir_1990_jtc_1992/bk_nissan_pulsar_gtir_1990.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "jtc_bk_nissan_pulsar_gtir_1990_jtc_1992", "NisPul").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let bb: Vec<f64> = hdr["bbox"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let cx = (bb[0] + bb[3]) * 0.5;
+        let sy = bb[4] - bb[1];
+        assert!(sy < 2.2 && sy > 0.8, "expected normal car height without 7m outlier, got bbox={bb:?}");
+        assert!(cx.abs() < 0.3, "expected centered X without -2.75m outlier, got bbox={bb:?}");
     }
 }
