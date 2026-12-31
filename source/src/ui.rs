@@ -325,6 +325,8 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("GET", "/api/track/skins") => api_track_skins(sh, &req.query),
         ("POST", "/api/track/skin") => api_track_skin_apply(sh, &body),
         ("POST", "/api/track/last-layout") => api_track_last_layout(&body),
+        ("POST", "/api/track/open-folder") => api_open_track_folder(sh, &body),
+        ("POST", "/api/track/open-cm") => api_open_cm(sh, &body),
         ("POST", "/api/custom-mode/settings") => api_custom_mode_settings_save(sh, &body),
         ("POST", "/api/car/transfer-brand") => api_car_transfer_brand(sh, &body),
         ("POST", "/api/brand/icon") => api_brand_icon(&body),
@@ -3205,6 +3207,43 @@ fn api_open_car_folder(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     #[cfg(windows)]
     {
         // explorer.exe falls back to Documents if the path contains forward slashes (`/`).
+        let clean = win_path_str(&dir);
+        std::process::Command::new("explorer.exe").arg(clean).spawn()?;
+    }
+    Ok(json!({ "ok": true }))
+}
+
+fn api_open_track_folder(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
+    let id = body["id"].as_str().unwrap_or("").trim();
+    if !safe_segment(id) {
+        bail!("invalid track id");
+    }
+    let sub = body["sub"].as_str().unwrap_or("").trim();
+    let paths = sh.paths.lock().unwrap().clone();
+    let root = paths.ac.join("content").join("tracks").join(id);
+    if !root.is_dir() {
+        bail!("folder not found: {}", root.display());
+    }
+    let dir = match sub {
+        "skins" => {
+            let cm = root.join("skins").join("cm_skins");
+            let sk = root.join("skins");
+            if cm.is_dir() {
+                cm
+            } else if sk.is_dir() {
+                sk
+            } else {
+                root.clone()
+            }
+        }
+        "extension" => {
+            let ext = root.join("extension");
+            if ext.is_dir() { ext } else { root.clone() }
+        }
+        _ => root.clone(),
+    };
+    #[cfg(windows)]
+    {
         let clean = win_path_str(&dir);
         std::process::Command::new("explorer.exe").arg(clean).spawn()?;
     }

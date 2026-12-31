@@ -16,12 +16,15 @@ mod win {
     use tao::dpi::LogicalSize;
     use tao::event::{Event, WindowEvent};
     use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-    use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+    use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows};
     use tao::window::{Icon, UserAttentionType, WindowBuilder};
     use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetClassNameW, GetForegroundWindow, IsIconic, IsWindowVisible,
+        SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
     use wry::{WebContext, WebViewBuilder};
 
     const TITLE: &str = "Project CORSA";
@@ -50,6 +53,34 @@ mod win {
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    /// Returns true if the user is currently focused on another visible application window
+    /// (browser, chat, editor, etc.), so Project CORSA must not pop up or steal keyboard focus
+    /// when Assetto Corsa finishes closing.
+    fn another_app_is_foreground(our_hwnd: isize) -> bool {
+        unsafe {
+            let fg = GetForegroundWindow();
+            if fg.is_null() || fg as isize == our_hwnd || IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 {
+                return false;
+            }
+            let mut cls_buf = [0u16; 128];
+            let n = GetClassNameW(fg, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+            if n > 0 {
+                let cls = String::from_utf16_lossy(&cls_buf[..n as usize]);
+                if matches!(
+                    cls.as_str(),
+                    "Progman"
+                        | "WorkerW"
+                        | "Shell_TrayWnd"
+                        | "Shell_SecondaryTrayWnd"
+                        | "NotifyIconOverflowWindow"
+                ) {
+                    return false;
+                }
+            }
+            true
+        }
     }
 
     /// Two launchers would write the same save and race.ini: focus the first one instead.
@@ -111,8 +142,14 @@ mod win {
             match event {
                 Event::UserEvent(ShellEvent::Racing(now)) => {
                     racing = now;
-                    window.set_minimized(now);
-                    if !now {
+                    if now {
+                        window.set_minimized(true);
+                    } else if another_app_is_foreground(window.hwnd()) {
+                        // User switched to another app (browser, chat, etc.) while AC was running/closing:
+                        // stay quietly in the taskbar instead of popping up and stealing focus.
+                        window.request_user_attention(Some(UserAttentionType::Informational));
+                    } else {
+                        window.set_minimized(false);
                         window.set_focus();
                         window.request_user_attention(Some(UserAttentionType::Informational));
                     }

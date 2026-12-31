@@ -1245,9 +1245,6 @@ fn is_static_hidden_name(name: &str) -> bool {
     u.contains("_BLUR")
         || u.starts_with("BLUR_")
         || u.starts_with("DAMAGE_GLASS")
-        || u.starts_with("DRIVER:")
-        || u.starts_with("DRIVER_")
-        || u == "DRIVER"
         || u == "CINTURE_ON"
         || u.starts_with("COLLIDER")
         || u.starts_with("AC_CREW")
@@ -2251,7 +2248,7 @@ pub fn pack_model_and_textures(
 // ------------------------------------------------------------------ On-disk mini 3D cache
 
 const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
-const DISK_CACHE_VER: u32 = 11;
+const DISK_CACHE_VER: u32 = 12;
 const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
 const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -3235,5 +3232,23 @@ mod tests {
             }
         }
         assert_eq!(checked, 4, "expected 4 TYRE_* meshes on trophy_truck");
+    }
+
+    #[test]
+    fn real_zenith_1912_bike_renders_body_inside_driver_node() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/Zenith_1912_VT/Zenith_1912_VT.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "Zenith_1912_VT", "01").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let body_meshes = hdr["meshes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["name"].as_str().map(|s| s.starts_with("DRIVER:suit_SUB3")).unwrap_or(false))
+            .count();
+        assert!(body_meshes >= 20, "expected Zenith 1912 bike frame/engine meshes under DRIVER:suit to render, got {body_meshes}");
     }
 }
