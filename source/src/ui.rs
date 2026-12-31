@@ -887,6 +887,7 @@ fn state(sh: &Arc<Shared>) -> Result<Value> {
         "brand_icons": cfg.brand_icons,
         "last_track_layouts": last_track_layouts,
         "force_2d_cars": cfg.force_2d_cars,
+        "force_3d_cars": cfg.force_3d_cars,
         "hidden_cars": cfg.hidden_cars,
         "unhidden_cars": cfg.unhidden_cars,
         "nation_popular_add": cfg.nation_popular_add,
@@ -2958,14 +2959,22 @@ fn api_car_force_2d(body: &Value) -> Result<Value> {
     if !safe_segment(id) {
         bail!("invalid car id");
     }
-    let force = body["force_2d"].as_bool().unwrap_or(true);
+    let force_2d = body["force_2d"].as_bool().unwrap_or(true);
+    let is_encrypted = body["is_encrypted"].as_bool().unwrap_or(false);
     let mut cfg = play::load_config();
-    cfg.force_2d_cars.retain(|x| x != id);
-    if force {
-        cfg.force_2d_cars.push(id.to_string());
+    if force_2d {
+        cfg.force_3d_cars.retain(|x| x != id);
+        if !is_encrypted && !cfg.force_2d_cars.iter().any(|x| x == id) {
+            cfg.force_2d_cars.push(id.to_string());
+        }
+    } else {
+        cfg.force_2d_cars.retain(|x| x != id);
+        if is_encrypted && !cfg.force_3d_cars.iter().any(|x| x == id) {
+            cfg.force_3d_cars.push(id.to_string());
+        }
     }
     play::save_config(&cfg)?;
-    Ok(json!({ "ok": true, "force_2d_cars": cfg.force_2d_cars }))
+    Ok(json!({ "ok": true, "force_2d_cars": cfg.force_2d_cars, "force_3d_cars": cfg.force_3d_cars }))
 }
 
 fn api_car_hidden(body: &Value) -> Result<Value> {

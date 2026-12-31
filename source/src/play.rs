@@ -254,6 +254,8 @@ pub struct Config {
     #[serde(default)]
     pub force_2d_cars: Vec<String>,
     #[serde(default)]
+    pub force_3d_cars: Vec<String>,
+    #[serde(default)]
     pub hidden_cars: Vec<String>,
     #[serde(default)]
     pub unhidden_cars: Vec<String>,
@@ -289,6 +291,7 @@ impl Default for Config {
             brand_overrides: BTreeMap::new(),
             brand_icons: BTreeMap::new(),
             force_2d_cars: Vec::new(),
+            force_3d_cars: Vec::new(),
             hidden_cars: Vec::new(),
             unhidden_cars: Vec::new(),
             nation_popular_add: BTreeMap::new(),

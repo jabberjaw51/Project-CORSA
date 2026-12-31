@@ -13,6 +13,7 @@ use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 // ------------------------------------------------------------------ binary reader
@@ -1116,6 +1117,50 @@ pub fn find_primary_kn5(car_dir: &Path) -> Result<PathBuf> {
         }
     }
     best.map(|(_, p)| p).ok_or_else(|| anyhow!("no primary .kn5 found in {}", car_dir.display()))
+}
+
+fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Fast O(1) check whether a `.kn5` file is encrypted (CSP `__AC_SHADERS_PATCH_KN5ENC` footer
+/// or non-standard header magic/version). Decrypted files with plain tool watermarks like
+/// `AC_CENTRALE_DECRYPT` return `false`.
+pub fn is_kn5_encrypted(path: &Path) -> bool {
+    let Ok(mut f) = fs::File::open(path) else { return false };
+    let Ok(meta) = f.metadata() else { return false };
+    let len = meta.len();
+    if len < 14 {
+        return true;
+    }
+    let mut hdr = [0u8; 14];
+    if f.read_exact(&mut hdr).is_err() {
+        return false;
+    }
+    if &hdr[..6] != b"sc6969" {
+        return true;
+    }
+    let ver = i32::from_le_bytes([hdr[6], hdr[7], hdr[8], hdr[9]]);
+    if !(2..=8).contains(&ver) {
+        return true;
+    }
+    let tail_len = len.min(256) as usize;
+    if f.seek(SeekFrom::End(-(tail_len as i64))).is_err() {
+        return false;
+    }
+    let mut tail = vec![0u8; tail_len];
+    if f.read_exact(&mut tail).is_err() {
+        return false;
+    }
+    contains_subslice(&tail, b"__AC_SHADERS_PATCH_KN5ENC") || contains_subslice(&tail, b"KN5ENC")
+}
+
+/// Checks whether a car's primary `.kn5` (the model loaded by the 3D showroom) is encrypted.
+pub fn is_car_dir_encrypted(car_dir: &Path) -> bool {
+    match find_primary_kn5(car_dir) {
+        Ok(p) => is_kn5_encrypted(&p),
+        Err(_) => false,
+    }
 }
 
 fn is_static_hidden_name(name: &str) -> bool {
@@ -2706,5 +2751,37 @@ mod tests {
             .find(|m| m["name"].as_str() == Some("tires"))
             .expect("missing tires material");
         assert_eq!(tires_mat["kind"].as_str(), Some("rubber"));
+    }
+
+    #[test]
+    fn kn5_encryption_detection_catches_csp_kn5enc_and_ignores_decrypted_cars() {
+        let dir = std::env::temp_dir().join(format!("pc_kn5_enc_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+
+        let plain = dir.join("plain.kn5");
+        let mut p_bytes = b"sc6969".to_vec();
+        p_bytes.extend_from_slice(&6i32.to_le_bytes());
+        p_bytes.extend_from_slice(&0i32.to_le_bytes());
+        p_bytes.extend_from_slice(&[0u8; 64]);
+        fs::write(&plain, &p_bytes).unwrap();
+        assert!(!is_kn5_encrypted(&plain));
+
+        let decrypted = dir.join("decrypted.kn5");
+        let mut d_bytes = p_bytes.clone();
+        d_bytes.extend_from_slice(b"AC_CENTRALE_DECRYPT");
+        fs::write(&decrypted, &d_bytes).unwrap();
+        assert!(!is_kn5_encrypted(&decrypted));
+
+        let csp_enc = dir.join("csp_enc.kn5");
+        let mut e_bytes = p_bytes.clone();
+        e_bytes.extend_from_slice(b"__AC_SHADERS_PATCH_KN5ENC_v1__\x01\x00\x00\x00");
+        fs::write(&csp_enc, &e_bytes).unwrap();
+        assert!(is_kn5_encrypted(&csp_enc));
+
+        let bad_magic = dir.join("bad_magic.kn5");
+        fs::write(&bad_magic, b"ENC999\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00").unwrap();
+        assert!(is_kn5_encrypted(&bad_magic));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

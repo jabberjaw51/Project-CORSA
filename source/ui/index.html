@@ -1584,6 +1584,7 @@ const I18N = {
     showroom_loading: "Loading 3D…",
     showroom_hint: "Drag to orbit · Scroll to zoom · Double-click to reset",
     showroom_fallback: "2D preview (encrypted or unavailable 3D)",
+    showroom_encrypted_2d_hint: "Automatic 2D preview (encrypted 3D model)",
     showroom_btn_3d: "3D",
     showroom_btn_2d: "2D",
     showroom_pause_btn: "Pause",
@@ -2274,6 +2275,7 @@ const I18N = {
     showroom_loading: "Carregando 3D…",
     showroom_hint: "Arraste para girar · Scroll para zoom · Duplo clique reseta",
     showroom_fallback: "Prévia 2D (3D criptografado ou indisponível)",
+    showroom_encrypted_2d_hint: "Visualização 2D automática (modelo 3D criptografado)",
     showroom_btn_3d: "3D",
     showroom_btn_2d: "2D",
     showroom_pause_btn: "Pausar",
@@ -4876,7 +4878,19 @@ function isCarHidden(c) {
 }
 
 function isCarForced2d(carId) {
-  return !!(S && Array.isArray(S.force_2d_cars) && S.force_2d_cars.includes(carId));
+  if (!carId) return false;
+  if (S && Array.isArray(S.force_2d_cars) && S.force_2d_cars.includes(carId)) return true;
+  if (S && Array.isArray(S.force_3d_cars) && S.force_3d_cars.includes(carId)) return false;
+  const c = (cat.cars || []).find((x) => x.id === carId);
+  return !!(c && c.is_encrypted);
+}
+
+function isCarAutoEncrypted2d(carId) {
+  if (!carId) return false;
+  if (S && Array.isArray(S.force_2d_cars) && S.force_2d_cars.includes(carId)) return false;
+  if (S && Array.isArray(S.force_3d_cars) && S.force_3d_cars.includes(carId)) return false;
+  const c = (cat.cars || []).find((x) => x.id === carId);
+  return !!(c && c.is_encrypted);
 }
 
 function primarySkinOf(c) {
@@ -5873,7 +5887,7 @@ function garageScreen() {
           const pz = SHOWROOM.isPaused();
           return `<button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="gt-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button>`;
         })() : ""}
-        <span class="gt-3d-hint" id="gt-3d-hint">${esc(locked2d ? t("showroom_locked_2d_hint") : use3d ? t("showroom_loading") : t("garage_stage_2d"))}</span>
+        <span class="gt-3d-hint" id="gt-3d-hint">${esc(isCarAutoEncrypted2d(sel.id) ? t("showroom_encrypted_2d_hint") : locked2d ? t("showroom_locked_2d_hint") : use3d ? t("showroom_loading") : t("garage_stage_2d"))}</span>
       </div>
       <div class="gt-info" data-ctx-car="${esc(sel.id)}" data-ctx-skin="${esc(curSkin.id)}">
         <div>
@@ -6402,9 +6416,13 @@ async function setPrimarySkin(carId, skinId) {
 
 async function toggleCarForce2D(carId, force) {
   if (!carId) return;
+  const car = (cat.cars || []).find((c) => c.id === carId);
   try {
-    const r = await post("/api/car/force-2d", { id: carId, force_2d: !!force });
-    if (S) S.force_2d_cars = r.force_2d_cars || [];
+    const r = await post("/api/car/force-2d", { id: carId, force_2d: !!force, is_encrypted: !!(car && car.is_encrypted) });
+    if (S) {
+      S.force_2d_cars = r.force_2d_cars || [];
+      S.force_3d_cars = r.force_3d_cars || [];
+    }
     if (force) SHOWROOM.pause();
     render();
   } catch (e) { alert(e.message); }
@@ -6510,7 +6528,7 @@ async function openCarContentModal(carId, skinId, ctxOpts) {
                 const pz = SHOWROOM.isPaused();
                 return `<button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="cd-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button>`;
               })() : ""}
-              <span class="gt-3d-hint" id="cd-3d-hint">${esc(mode3d ? t("showroom_loading") : t("garage_stage_2d"))}</span>
+              <span class="gt-3d-hint" id="cd-3d-hint">${esc(mode3d ? t("showroom_loading") : isCarAutoEncrypted2d(carId) ? t("showroom_encrypted_2d_hint") : t("garage_stage_2d"))}</span>
             </div>
             <div class="cm-chart" style="margin-top:12px">
               <div class="sub" style="margin-bottom:6px;text-transform:uppercase;letter-spacing:.12em">${esc(t("cm_det_power_graph"))}</div>

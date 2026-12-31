@@ -191,6 +191,7 @@ pub struct CarInfo {
     pub skins: usize,
     pub badge_ok: bool,
     pub is_traffic: bool,
+    pub is_encrypted: bool,
     pub variant_of: Option<String>,
     pub created_ts: u64,
 }
@@ -1169,6 +1170,7 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
             let is_traffic = is_traffic_car(&c.id, &c.name, &raw_brand, &raw_class, &c.tags);
             let car_dir = ac.join("content/cars").join(&c.id);
             let badge_ok = car_dir.join("ui/badge.png").is_file();
+            let is_encrypted = crate::kn5::is_car_dir_encrypted(&car_dir);
             let created_ts = fs::metadata(&car_dir)
                 .ok()
                 .and_then(|m| m.created().ok().or_else(|| m.modified().ok()))
@@ -1186,6 +1188,7 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
                 skins: skins.len(),
                 badge_ok,
                 is_traffic,
+                is_encrypted,
                 variant_of: c.parent.clone(),
                 created_ts,
                 id: c.id,
@@ -2600,6 +2603,7 @@ mod tests {
             skins: 1,
             badge_ok: true,
             is_traffic: false,
+            is_encrypted: false,
             variant_of: None,
             created_ts: 1,
         };

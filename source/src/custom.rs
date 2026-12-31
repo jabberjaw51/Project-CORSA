@@ -514,6 +514,7 @@ mod tests {
                 skins: 3,
                 badge_ok: true,
                 is_traffic: false,
+                is_encrypted: false,
                 variant_of: None,
                 created_ts: 0,
             },
