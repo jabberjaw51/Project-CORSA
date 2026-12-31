@@ -323,6 +323,7 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("GET", "/api/track/skins") => api_track_skins(sh, &req.query),
         ("POST", "/api/track/skin") => api_track_skin_apply(sh, &body),
         ("POST", "/api/track/last-layout") => api_track_last_layout(&body),
+        ("POST", "/api/custom-mode/settings") => api_custom_mode_settings_save(sh, &body),
         ("POST", "/api/car/transfer-brand") => api_car_transfer_brand(sh, &body),
         ("POST", "/api/brand/icon") => api_brand_icon(&body),
         ("POST", "/api/car/force-2d") => api_car_force_2d(&body),
@@ -864,7 +865,7 @@ fn state(sh: &Arc<Shared>) -> Result<Value> {
         .map(|w| json!({ "id": w.id, "label": w.label }))
         .collect();
     let (cm_std, cm_centrale) = find_cm_executables(&paths.ac);
-    let custom_modes = if ac_ok { catalog::scan_custom_modes(&paths.ac) } else { Vec::new() };
+    let custom_modes = if ac_ok { catalog::scan_custom_modes(&paths.ac, &paths.docs) } else { Vec::new() };
     let mut last_track_layouts = cfg.last_track_layouts.clone();
     if let Some(qr) = cfg.quick_race.as_ref().and_then(|v| v.as_object()) {
         if let Some(tid) = qr.get("trackId").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
@@ -1931,18 +1932,27 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     let mut custom_mode: Option<String> = None;
     let mut custom_spawn_set: Option<String> = None;
     let mut custom_ai_limit: Option<usize> = None;
+    let mut custom_fixed_ai_level: Option<u32> = None;
+    let mut custom_fixed_penalties: Option<bool> = None;
     let mut force_ext_phys = false;
     let mode = if let Some(cid) = mode_str.strip_prefix("custom:") {
         let cid = cid.trim();
         if !safe_segment(cid) {
             bail!("invalid custom mode id");
         }
-        let modes = catalog::scan_custom_modes(&paths.ac);
+        let modes = catalog::scan_custom_modes(&paths.ac, &paths.docs);
         let found = modes.iter().find(|m| m.id == cid);
         custom_mode = Some(cid.to_string());
         if let Some(m) = found {
-            custom_spawn_set = Some(m.start_type.clone());
+            custom_spawn_set = m
+                .settings
+                .iter()
+                .find(|s| s.key.eq_ignore_ascii_case("START_FROM") && !s.value.is_empty())
+                .map(|s| s.value.clone())
+                .or_else(|| Some(m.start_type.clone()));
             custom_ai_limit = m.ai_limit;
+            custom_fixed_ai_level = m.fixed_ai_level;
+            custom_fixed_penalties = m.fixed_penalties;
             force_ext_phys = m.force_extended_physics;
             match m.base_mode.as_str() {
                 "HOTLAP" => crate::weekend::QuickMode::Hotlap,
@@ -2021,15 +2031,20 @@ fn api_quick_race(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     let player_restrictor = (body["player_restrictor"].as_u64().unwrap_or(0) as u32).min(100);
     let sequential_skins = body["sequential_skins"].as_bool().unwrap_or(false);
     let ai_count = (body["ai_count"].as_u64().unwrap_or(11) as usize).min(511);
-    let ai_level_max = body["ai_level"].as_f64().unwrap_or(92.0).clamp(70.0, 100.0);
-    let ai_level_min = body["ai_level_min"].as_f64().unwrap_or(ai_level_max).clamp(70.0, ai_level_max);
+    let ai_level_max = custom_fixed_ai_level
+        .map(|v| v as f64)
+        .unwrap_or_else(|| body["ai_level"].as_f64().unwrap_or(92.0).clamp(70.0, 100.0));
+    let ai_level_min = custom_fixed_ai_level
+        .map(|v| v as f64)
+        .unwrap_or_else(|| body["ai_level_min"].as_f64().unwrap_or(ai_level_max).clamp(70.0, ai_level_max));
     let ai_level = ((ai_level_min + ai_level_max) * 0.5).round() as u32;
     let ai_aggression_max = body["ai_aggression"].as_f64().unwrap_or(30.0).clamp(0.0, 100.0);
     let ai_aggression_min = body["ai_aggression_min"].as_f64().unwrap_or(ai_aggression_max).clamp(0.0, ai_aggression_max);
     let ai_aggression = ((ai_aggression_min + ai_aggression_max) * 0.5).round() as u32;
     let race_laps = (body["laps"].as_u64().unwrap_or(5) as u32).clamp(1, 200);
     let start_pos_req = body["starting_position"].as_u64().map(|v| v as u32);
-    let penalties = body["penalties"].as_bool().unwrap_or(mode == crate::weekend::QuickMode::Race);
+    let penalties = custom_fixed_penalties
+        .unwrap_or_else(|| body["penalties"].as_bool().unwrap_or(mode == crate::weekend::QuickMode::Race));
     let jump_start_penalty = (body["jump_start_penalty"].as_u64().unwrap_or(0) as u32).min(2);
     let track_grip = body["track_grip"].as_u64().filter(|&v| (80..=100).contains(&v)).map(|v| v as u32);
     let wind_min = body["wind_min"].as_f64().map(|v| (v.round().clamp(0.0, 60.0)) as u32);
@@ -2835,6 +2850,65 @@ fn api_track_skin_apply(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     let ac = sh.paths.lock().unwrap().ac.clone();
     let active = apply_track_skin_on_disk(&ac, id, skin)?;
     Ok(json!({ "ok": true, "active": active }))
+}
+
+fn save_custom_mode_settings_on_disk(
+    docs: &Path,
+    mode_id: &str,
+    updates: &[(String, String, String)],
+) -> Result<()> {
+    if !safe_segment(mode_id) {
+        bail!("invalid custom mode id");
+    }
+    let path = catalog::custom_mode_settings_path(docs, mode_id);
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut ini = crate::ini::Ini::parse(&existing);
+    for (section, key, val) in updates {
+        let sec = section.trim();
+        let k = key.trim();
+        if sec.is_empty() || k.is_empty() || sec.contains('\n') || k.contains('\n') || val.contains('\n') {
+            continue;
+        }
+        ini.set(sec, k, val.trim());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, ini.render())?;
+    Ok(())
+}
+
+fn api_custom_mode_settings_save(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
+    let mode_id = body["id"].as_str().unwrap_or("").trim();
+    if !safe_segment(mode_id) {
+        bail!("invalid custom mode id");
+    }
+    let mut updates: Vec<(String, String, String)> = Vec::new();
+    if let Some(arr) = body["values"].as_array() {
+        for item in arr {
+            let sec = item["section"].as_str().unwrap_or("SETTINGS").to_string();
+            let key = item["key"].as_str().unwrap_or("").to_string();
+            let val = item["value"].as_str().map(|s| s.to_string()).unwrap_or_else(|| {
+                if let Some(b) = item["value"].as_bool() {
+                    if b { "1".into() } else { "0".into() }
+                } else if let Some(n) = item["value"].as_f64() {
+                    format!("{n}")
+                } else {
+                    String::new()
+                }
+            });
+            if !key.is_empty() {
+                updates.push((sec, key, val));
+            }
+        }
+    } else if let Some(key) = body["key"].as_str() {
+        let sec = body["section"].as_str().unwrap_or("SETTINGS").to_string();
+        let val = body["value"].as_str().unwrap_or("").to_string();
+        updates.push((sec, key.to_string(), val));
+    }
+    let docs = sh.paths.lock().unwrap().docs.clone();
+    save_custom_mode_settings_on_disk(&docs, mode_id, &updates)?;
+    Ok(json!({ "ok": true }))
 }
 
 fn api_track_last_layout(body: &Value) -> Result<Value> {

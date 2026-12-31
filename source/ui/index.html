@@ -950,9 +950,16 @@ a,code{color:#ffd23c}
 .qr-more-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;background:none;border:0;color:#eef2f7;padding:8px 14px;text-align:left;font-size:14px;cursor:pointer}
 .qr-more-item:hover{background:rgba(255,210,60,.16);color:#ffd23c}
 .qr-more-item.on{background:rgba(255,45,106,.18);color:#fff;font-weight:600;border-left:3px solid #ff2d6a;padding-left:11px}
-.qr-mode-banner{padding:10px 12px;background:rgba(255,210,60,.07);border:1px solid rgba(255,210,60,.3);margin-bottom:4px}
-.qr-mode-banner b{display:block;font-size:14px;color:#ffd23c;margin-bottom:2px}
-.qr-mode-banner p{margin:0;font-size:12px;color:#cfd4dc;line-height:1.4}
+.qr-mode-banner{padding:9px 12px;background:rgba(255,210,60,.06);border:1px dashed rgba(255,210,60,.36);margin-bottom:2px}
+.qr-mode-banner b{display:block;font-size:13.5px;color:#ffd23c;margin-bottom:3px}
+.qr-mode-banner .qr-mb-txt{font-size:12px;color:#cfd4dc;line-height:1.45;white-space:pre-line;max-height:132px;overflow-y:auto}
+.qr-mode-banner .qr-mb-txt p{margin:0 0 6px}
+.qr-mode-banner .qr-mb-txt p:last-child{margin-bottom:0}
+.qr-cm-sec{display:flex;flex-direction:column;gap:8px}
+.qr-cm-sec-h{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#ffd23c;margin-top:4px;padding-bottom:3px;border-bottom:1px solid rgba(255,255,255,.12)}
+.qr-cm-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;align-items:center}
+@media(max-width:760px){.qr-cm-grid{grid-template-columns:1fr}}
+.qr-chk.disabled{opacity:.42;pointer-events:none}
 .qr-center-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px;align-content:start}
 @media(max-width:760px){.qr-center-grid{grid-template-columns:1fr}}
 .qr-center-grid .full{grid-column:1/-1}
@@ -1501,6 +1508,8 @@ const I18N = {
     qr_track_skin_default: "Track skin: Default",
     qr_track_skin_none: "Track skin: Default (none)",
     qr_track_skin_tip: "Select active track skin (Content Manager / CSP)",
+    qr_cm_file_default: "Default (none)",
+    qr_cm_cars_lbl: "Cars",
     qr_change_short: "Change",
     qr_track_grip_lbl: "Track surface",
     qr_grip_auto: "Auto (race.ini)",
@@ -2185,6 +2194,8 @@ const I18N = {
     qr_track_skin_default: "Skin da pista: Padrão",
     qr_track_skin_none: "Skin da pista: Padrão (nenhuma)",
     qr_track_skin_tip: "Escolher skin da pista ativa (Content Manager / CSP)",
+    qr_cm_file_default: "Padrão (nenhum)",
+    qr_cm_cars_lbl: "Carros",
     qr_change_short: "Trocar",
     qr_track_grip_lbl: "Pista / Aderência",
     qr_grip_auto: "Auto (race.ini)",
@@ -9372,6 +9383,86 @@ function fmtRangePct(minV, maxV) {
   return half < 0.05 ? `${f1(mid)}%` : `${f1(mid)}±${f1(half)}%`;
 }
 
+function fmtCustomModeDescHtml(raw) {
+  const txt = String(raw || "").replace(/\r\n/g, "\n").trim();
+  if (!txt) return "";
+  return txt.split(/\n{2,}/).map((para) => {
+    let s = esc(para.trim());
+    s = s.replace(/\[url=(?:&quot;|&#39;)?(https?:\/\/[^\s\]&]+)(?:&quot;|&#39;)?\]([^\[]+)\[\/url\]/gi, (_, u, lbl) =>
+      `<button type="button" class="author-link" data-open-url="${u}" title="${u}">${lbl}<span class="ext-ico">↗</span></button>`
+    );
+    return `<p>${s}</p>`;
+  }).join("");
+}
+
+function fmtCmRangeVal(v, step, suffix) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v || "") + (suffix || "");
+  const st = Number(step) || 1;
+  const dec = st >= 1 ? 0 : st >= 0.1 ? 1 : 2;
+  const txt = dec === 0 ? String(Math.round(n)) : n.toFixed(dec).replace(/\.?0+$/, "");
+  return txt + (suffix || "");
+}
+
+function fmtCmSectionTitle(sec) {
+  const s = String(sec || "").trim();
+  if (!s) return "";
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase().replace(/_/g, " ");
+}
+
+function renderCustomModeSettingsHtml(cm) {
+  const list = (cm && cm.settings) || [];
+  if (!list.length) return "";
+  const valMap = new Map();
+  for (const it of list) valMap.set(it.key.toUpperCase(), String(it.value ?? it.default_val ?? ""));
+
+  const sections = [];
+  const secIndex = new Map();
+  for (const it of list) {
+    const sec = it.section || "SETTINGS";
+    if (!secIndex.has(sec)) {
+      secIndex.set(sec, sections.length);
+      sections.push({ name: sec, items: [] });
+    }
+    sections[secIndex.get(sec)].items.push(it);
+  }
+  const showSecHeaders = sections.length > 1;
+  return sections.map((sec) => {
+    const head = showSecHeaders ? `<div class="qr-cm-sec-h">${esc(fmtCmSectionTitle(sec.name))}:</div>` : "";
+    const body = sec.items.map((it) => {
+      const val = String(it.value ?? it.default_val ?? "");
+      const tip = it.tooltip ? ` title="${esc(it.tooltip)}"` : "";
+      const nw = it.not_with ? it.not_with.toUpperCase() : "";
+      const disabledByConflict = !!(nw && (valMap.get(nw) === "1" || (valMap.get(nw) || "").toLowerCase() === "true"));
+      const dataAttrs = `data-cm-id="${esc(cm.id)}" data-cm-sec="${esc(it.section)}" data-cm-key="${esc(it.key)}"`;
+      if (it.kind === "bool") {
+        const checked = val === "1" || val.toLowerCase() === "true";
+        return `<label class="qr-chk ${disabledByConflict ? "disabled" : ""}"${tip}><input type="checkbox" ${dataAttrs} ${checked && !disabledByConflict ? "checked" : ""} ${disabledByConflict ? "disabled" : ""}> ${esc(it.label)}</label>`;
+      }
+      if (it.kind === "select") {
+        const opts = (it.options || []).map((o) => `<option value="${esc(o.value)}" ${String(o.value) === val ? "selected" : ""}>${esc(o.label)}</option>`).join("");
+        return `<div class="qr-ctl"${tip}><div class="qr-ctl-h"><span>${esc(it.label)}:</span></div><select ${dataAttrs} ${disabledByConflict ? "disabled" : ""}>${opts}</select></div>`;
+      }
+      if (it.kind === "file") {
+        const opts = [`<option value="" ${!val ? "selected" : ""}>${esc(t("qr_cm_file_default"))}</option>`]
+          .concat((it.options || []).map((o) => `<option value="${esc(o.value)}" ${String(o.value) === val ? "selected" : ""}>${esc(o.label)}</option>`))
+          .join("");
+        return `<div class="qr-ctl"${tip}><div class="qr-ctl-h"><span>${esc(it.label)}:</span></div><select ${dataAttrs} ${disabledByConflict ? "disabled" : ""}>${opts}</select></div>`;
+      }
+      if (it.kind === "range") {
+        const mn = it.min != null ? it.min : 0;
+        const mx = it.max != null ? it.max : 100;
+        const st = it.step != null && it.step > 0 ? it.step : 1;
+        const numVal = Number.isFinite(Number(val)) ? Number(val) : mn;
+        const disp = fmtCmRangeVal(numVal, st, it.suffix || "");
+        return `<div class="qr-ctl"${tip}><div class="qr-ctl-h"><span>${esc(it.label)}:</span><b data-cm-val="${esc(it.section + ":" + it.key)}">${esc(disp)}</b></div><input type="range" ${dataAttrs} data-cm-sfx="${esc(it.suffix || "")}" min="${mn}" max="${mx}" step="${st}" value="${numVal}" ${disabledByConflict ? "disabled" : ""}></div>`;
+      }
+      return `<div class="qr-ctl"${tip}><div class="qr-ctl-h"><span>${esc(it.label)}:</span></div><input type="text" ${dataAttrs} value="${esc(val)}" ${disabledByConflict ? "disabled" : ""}></div>`;
+    }).join("");
+    return `<div class="qr-cm-sec">${head}<div class="qr-cm-grid">${body}</div></div>`;
+  }).join("");
+}
+
 function quickRaceScreen() {
   if (!cat.cars || !cat.tracks) return `<div class="center"><p class="dim">${esc(t("loading"))}</p></div>`;
   const car = cat.cars.find((c) => c.id === QR.carId);
@@ -9616,8 +9707,37 @@ function quickRaceScreen() {
           </div>
         </div>
         <div class="qr-pane-b">
-          ${customModeDef ? `<div class="qr-mode-banner"><b>${esc(customModeDef.name)}${customModeDef.author ? ` <span class="sub" style="font-weight:400">· ${esc(customModeDef.author)}</span>` : ""}</b>${customModeDef.description ? `<p>${esc(customModeDef.description)}</p>` : ""}</div>` : ""}
-          ${hasAi ? `<div class="qr-center-grid">
+          ${customModeDef ? `<div class="qr-mode-banner"><b>${esc(customModeDef.name)}${customModeDef.author ? ` <span class="sub" style="font-weight:400">· ${esc(customModeDef.author)}</span>` : ""}</b>${(customModeDef.long_description || customModeDef.description) ? `<div class="qr-mb-txt">${fmtCustomModeDescHtml(customModeDef.long_description || customModeDef.description)}</div>` : ""}</div>` : ""}
+          ${customModeDef ? renderCustomModeSettingsHtml(customModeDef) : ""}
+          ${(() => {
+            const showPenalties = !customModeDef || customModeDef.fixed_penalties == null;
+            const hideAiSliders = !!(customModeDef && customModeDef.fixed_ai_level != null);
+            const oppLbl = customModeDef && customModeDef.opponent_noun && customModeDef.opponent_noun.toLowerCase() === "car"
+              ? t("qr_cm_cars_lbl")
+              : t("qr_opponents_count_lbl");
+            if (hasAi && hideAiSliders) {
+              return `<div class="qr-center-grid">
+                <div class="qr-ctl">
+                  <div class="qr-ctl-h"><span>${esc(t("qr_grid_type_lbl"))}</span></div>
+                  <select id="qr-ai-mode">
+                    <option value="same_class" ${QR.aiMode === "same_class" ? "selected" : ""}>${esc(t("qr_ai_same_class"))}</option>
+                    <option value="same_car" ${QR.aiMode === "same_car" ? "selected" : ""}>${esc(t("qr_ai_same_car"))}</option>
+                    <option value="custom_pool" ${QR.aiMode === "custom_pool" ? "selected" : ""}>${esc(t("qr_ai_custom"))} (${QR.aiPool.length})</option>
+                    ${QR.cmGrids && QR.cmGrids.length ? `<option value="cm_preset" ${QR.aiMode === "cm_preset" ? "selected" : ""}>${esc(t("qr_ai_cm_preset"))} (${QR.cmGrids.length})</option>` : ""}
+                  </select>
+                </div>
+                ${!isDrag ? `<div class="qr-ctl">
+                  <div class="qr-ctl-h">
+                    <span>${esc(oppLbl)}: <b id="qr-grid-val" style="color:#ffd23c">${aiCount}</b> <span class="sub" style="font-weight:400">/ ${maxOpp}</span></span>
+                    <button type="button" class="qr-pill-btn ${QR.gridTotal === maxTotalForMode && maxOpp > 0 ? "on" : ""}" id="qr-grid-maxlist" data-target="${maxTotalForMode}" ${maxOpp <= 0 ? "disabled" : ""} title="${esc(t("qr_grid_list_max_tip"))}">${esc(t("qr_grid_list_max"))}</button>
+                  </div>
+                  <input type="range" id="qr-grid" min="${minGrid}" max="${maxTotalForMode}" step="1" value="${QR.gridTotal}" ${maxTotalForMode <= minGrid ? "disabled" : ""}>
+                </div>` : `<div></div>`}
+                ${showPenalties ? `<div class="qr-ctl" style="justify-content:center"><label class="qr-chk" style="margin-top:6px"><input type="checkbox" id="qr-penalties" ${QR.penalties ? "checked" : ""}> ${esc(t("qr_penalties_lbl"))}</label></div>` : ""}
+              </div>`;
+            }
+            if (hasAi) {
+              return `<div class="qr-center-grid">
             ${isRaceLike ? `<div class="qr-ctl">
               <div class="qr-ctl-h"><span>${esc(t("race_laps"))}</span><b id="qr-laps-card-val">${esc(pl(QR.laps, "lap"))}</b></div>
               <input type="range" id="qr-laps-range" min="1" max="50" step="1" value="${Math.min(50, QR.laps)}">
@@ -9648,7 +9768,7 @@ function quickRaceScreen() {
             </div>
             ${!isDrag ? `<div class="qr-ctl">
               <div class="qr-ctl-h">
-                <span>${esc(t("qr_opponents_count_lbl"))}: <b id="qr-grid-val" style="color:#ffd23c">${aiCount}</b> <span class="sub" style="font-weight:400">/ ${maxOpp}</span></span>
+                <span>${esc(oppLbl)}: <b id="qr-grid-val" style="color:#ffd23c">${aiCount}</b> <span class="sub" style="font-weight:400">/ ${maxOpp}</span></span>
                 <button type="button" class="qr-pill-btn ${QR.gridTotal === maxTotalForMode && maxOpp > 0 ? "on" : ""}" id="qr-grid-maxlist" data-target="${maxTotalForMode}" ${maxOpp <= 0 ? "disabled" : ""} title="${esc(t("qr_grid_list_max_tip"))}">${esc(t("qr_grid_list_max"))}</button>
               </div>
               <input type="range" id="qr-grid" min="${minGrid}" max="${maxTotalForMode}" step="1" value="${QR.gridTotal}" ${maxTotalForMode <= minGrid ? "disabled" : ""}>
@@ -9682,9 +9802,9 @@ function quickRaceScreen() {
               </div>
             </div>` : `<div></div>`}
 
-            <div class="qr-ctl" style="justify-content:center">
+            ${showPenalties ? `<div class="qr-ctl" style="justify-content:center">
               <label class="qr-chk" style="margin-top:10px"><input type="checkbox" id="qr-penalties" ${QR.penalties ? "checked" : ""}> ${esc(t("qr_penalties_lbl"))}</label>
-            </div>
+            </div>` : `<div></div>`}
             ${isRaceLike ? `<div class="qr-ctl">
               <div class="qr-ctl-h"><span>${esc(t("qr_jump_lbl"))}</span></div>
               <select id="qr-jump">
@@ -9693,8 +9813,12 @@ function quickRaceScreen() {
                 <option value="2" ${QR.jumpStartPenalty === 2 ? "selected" : ""}>${esc(t("qr_jump_dt"))}</option>
               </select>
             </div>` : `<div></div>`}
-          </div>` : `<div style="padding:12px 6px"><p class="dim" style="margin:0">${esc(QR.mode === "drift" ? t("qr_drift_note") : QR.mode === "time_attack" ? t("qr_ta_note") : t("qr_solo_note"))}</p>
-            <label class="qr-chk" style="margin-top:14px"><input type="checkbox" id="qr-penalties" ${QR.penalties ? "checked" : ""}> ${esc(t("qr_penalties_lbl"))}</label></div>`}
+          </div>`;
+            }
+            const hasCustomControls = !!(customModeDef && customModeDef.settings && customModeDef.settings.length);
+            return `<div style="padding:${hasCustomControls ? "4px 2px 0" : "12px 6px"}">${!hasCustomControls ? `<p class="dim" style="margin:0">${esc(QR.mode === "drift" ? t("qr_drift_note") : QR.mode === "time_attack" ? t("qr_ta_note") : t("qr_solo_note"))}</p>` : ""}
+              ${showPenalties ? `<label class="qr-chk" style="margin-top:${hasCustomControls ? "4px" : "14px"}"><input type="checkbox" id="qr-penalties" ${QR.penalties ? "checked" : ""}> ${esc(t("qr_penalties_lbl"))}</label>` : ""}</div>`;
+          })()}
         </div>
       </div>
 
@@ -9831,6 +9955,57 @@ function wireQuickRace() {
       });
     };
   }
+  document.querySelectorAll("[data-cm-key]").forEach((el) => {
+    const cmId = el.dataset.cmId;
+    const sec = el.dataset.cmSec || "SETTINGS";
+    const key = el.dataset.cmKey;
+    const persistCmVal = (valStr, rerender) => {
+      const modeDef = ((S && S.custom_modes) || []).find((m) => m.id === cmId);
+      const item = modeDef && (modeDef.settings || []).find((x) => x.section === sec && x.key === key);
+      if (item) item.value = valStr;
+      const updates = [{ section: sec, key, value: valStr }];
+      // If another setting declares `not_with: key` and this key was enabled, clear that conflicting setting too.
+      if (modeDef && (valStr === "1" || valStr.toLowerCase() === "true")) {
+        for (const other of (modeDef.settings || [])) {
+          if (other.not_with && other.not_with.toUpperCase() === key.toUpperCase() && other.value !== "0") {
+            other.value = "0";
+            updates.push({ section: other.section, key: other.key, value: "0" });
+          }
+        }
+      }
+      post("/api/custom-mode/settings", { id: cmId, values: updates }).catch(() => {});
+      if (rerender) render();
+    };
+    if (el.type === "checkbox") {
+      el.onchange = () => {
+        const modeDef = ((S && S.custom_modes) || []).find((m) => m.id === cmId);
+        const hasDeps = modeDef && (modeDef.settings || []).some((x) => x.not_with && x.not_with.toUpperCase() === key.toUpperCase());
+        persistCmVal(el.checked ? "1" : "0", !!hasDeps);
+      };
+    } else if (el.type === "range") {
+      let tmr = null;
+      const readFormatted = () => {
+        const st = Number(el.step) || 1;
+        const n = Number(el.value);
+        const dec = st >= 1 ? 0 : st >= 0.1 ? 1 : 2;
+        return dec === 0 ? String(Math.round(n)) : n.toFixed(dec).replace(/\.?0+$/, "");
+      };
+      el.oninput = () => {
+        const rawVal = readFormatted();
+        const lbl = document.querySelector(`[data-cm-val="${CSS.escape(sec + ":" + key)}"]`);
+        if (lbl) lbl.textContent = fmtCmRangeVal(rawVal, el.step, el.dataset.cmSfx || "");
+        if (tmr) clearTimeout(tmr);
+        tmr = setTimeout(() => persistCmVal(rawVal, false), 140);
+      };
+      el.onchange = () => {
+        if (tmr) clearTimeout(tmr);
+        persistCmVal(readFormatted(), false);
+      };
+    } else {
+      el.onchange = () => persistCmVal(el.value, false);
+    }
+  });
+
   const dragRng = $("#qr-drag-matches");
   if (dragRng) {
     dragRng.oninput = () => {

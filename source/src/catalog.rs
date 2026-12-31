@@ -1998,19 +1998,286 @@ pub fn save_cm_race_grid(name: &str, body: &Value) -> Result<(), String> {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct CustomModeOption {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CustomModeSetting {
+    pub section: String,
+    pub key: String,
+    pub label: String,
+    pub tooltip: String,
+    /// "bool" | "select" | "range" | "file" | "text"
+    pub kind: String,
+    pub default_val: String,
+    pub value: String,
+    pub options: Vec<CustomModeOption>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+    pub suffix: String,
+    pub not_with: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct CustomModeInfo {
     pub id: String,
     pub name: String,
     pub author: String,
     pub description: String,
+    pub long_description: String,
     pub base_mode: String,
     pub start_type: String,
     pub ai_limit: Option<usize>,
+    pub fixed_ai_level: Option<u32>,
+    pub fixed_penalties: Option<bool>,
+    pub opponent_noun: String,
     pub force_extended_physics: bool,
+    pub settings: Vec<CustomModeSetting>,
 }
 
-/// Scans CSP Lua New Modes in `<ac>/extension/lua/new-modes/*/manifest.ini`.
-pub fn scan_custom_modes(ac: &Path) -> Vec<CustomModeInfo> {
+/// Returns `<docs>/cfg/extension/state/lua/new_modes/<id>__settings.ini` where CSP & CM store per-mode overrides.
+pub fn custom_mode_settings_path(docs: &Path, mode_id: &str) -> std::path::PathBuf {
+    docs.join("cfg")
+        .join("extension")
+        .join("state")
+        .join("lua")
+        .join("new_modes")
+        .join(format!("{mode_id}__settings.ini"))
+}
+
+fn split_label_tooltip(raw: &str) -> (String, String) {
+    let s = raw.trim();
+    if let Some(open) = s.find('(') {
+        if s.ends_with(')') && open > 0 {
+            let lbl = s[..open].trim().to_string();
+            let tip = s[open + 1..s.len() - 1].trim().to_string();
+            if !lbl.is_empty() {
+                return (lbl, tip);
+            }
+        }
+    }
+    (s.to_string(), String::new())
+}
+
+fn parse_num_with_suffix(raw: &str) -> Option<(f64, String)> {
+    let s = raw.trim();
+    let mut end = 0usize;
+    for (idx, ch) in s.char_indices() {
+        if ch.is_ascii_digit() || ch == '.' || (idx == 0 && (ch == '-' || ch == '+')) {
+            end = idx + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if end == 0 {
+        return None;
+    }
+    let val = s[..end].parse::<f64>().ok()?;
+    let suffix = s[end..].trim().to_string();
+    Some((val, suffix))
+}
+
+fn list_local_file_options(spec: &str, docs: &Path) -> Vec<CustomModeOption> {
+    let mut out = Vec::new();
+    let rel = if let Some(idx) = spec.to_ascii_lowercase().find("relative to") {
+        spec[idx + "relative to".len()..]
+            .trim()
+            .trim_matches('"')
+            .trim_matches('\'')
+            .trim()
+    } else {
+        return out;
+    };
+    let lower = rel.to_ascii_lowercase();
+    let target_dir = if let Some(rest) = lower.strip_prefix("%documents%\\assetto corsa\\") {
+        docs.join(&rel[rel.len() - rest.len()..])
+    } else if let Some(rest) = lower.strip_prefix("%documents%/assetto corsa/") {
+        docs.join(&rel[rel.len() - rest.len()..])
+    } else {
+        return out;
+    };
+    let Ok(rd) = fs::read_dir(&target_dir) else { return out };
+    let mut files: Vec<String> = rd
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.to_ascii_lowercase().ends_with(".ini"))
+        .collect();
+    files.sort_by(|a, b| cm_cmp(a, b));
+    for f in files {
+        let label = f.strip_suffix(".ini").or_else(|| f.strip_suffix(".INI")).unwrap_or(&f).to_string();
+        out.push(CustomModeOption { value: f, label });
+    }
+    out
+}
+
+/// Parses a CSP `extension/lua/new-modes/<id>/settings.ini` file into interactive UI controls
+/// and overlays any saved user values from `<docs>/cfg/extension/state/lua/new_modes/<id>__settings.ini`.
+pub fn parse_custom_mode_settings(
+    raw: &str,
+    user_overrides: Option<&crate::ini::Ini>,
+    docs: &Path,
+) -> Vec<CustomModeSetting> {
+    let mut out = Vec::new();
+    let mut section = "SETTINGS".to_string();
+
+    for line_raw in raw.lines() {
+        let line = line_raw.trim();
+        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            let sec = line[1..line.len() - 1].trim();
+            if !sec.is_empty() {
+                section = sec.to_string();
+            }
+            continue;
+        }
+        let Some((lhs, rhs_all)) = line.split_once('=') else { continue };
+        let key = lhs.trim();
+        if key.is_empty() {
+            continue;
+        }
+        // CSP hides any setting that has no `; Label ; Spec` comment metadata.
+        let Some((val_part, comment_part)) = rhs_all.split_once(';') else { continue };
+        let default_val = val_part.trim().to_string();
+        let parts: Vec<&str> = comment_part.split(';').map(str::trim).filter(|s| !s.is_empty()).collect();
+        if parts.is_empty() {
+            continue;
+        }
+        let (label, tooltip) = split_label_tooltip(parts[0]);
+        if label.is_empty() {
+            continue;
+        }
+        let rest_specs = &parts[1..];
+        let joined_lower = rest_specs.join("; ").to_ascii_lowercase();
+        if rest_specs.iter().any(|p| p.eq_ignore_ascii_case("hidden")) {
+            continue;
+        }
+
+        let mut not_with: Option<String> = None;
+        for sp in rest_specs {
+            let low = sp.to_ascii_lowercase();
+            if let Some(idx) = low.find("not available with ") {
+                let target = sp[idx + "not available with ".len()..].trim();
+                if !target.is_empty() {
+                    not_with = Some(target.to_string());
+                }
+            }
+        }
+
+        let spec0 = rest_specs.first().copied().unwrap_or("");
+        let spec0_low = spec0.to_ascii_lowercase();
+
+        let mut kind = "text".to_string();
+        let mut options = Vec::new();
+        let mut min: Option<f64> = None;
+        let mut max: Option<f64> = None;
+        let mut step: Option<f64> = None;
+        let mut suffix = String::new();
+
+        if spec0_low == "1 or 0" || spec0_low == "0 or 1" || spec0_low == "true or false" || spec0_low == "false or true" {
+            kind = "bool".to_string();
+        } else if spec0_low.starts_with("from ") && spec0_low.contains(" to ") {
+            kind = "range".to_string();
+            let after_from = &spec0[5..];
+            if let Some(to_idx) = after_from.to_ascii_lowercase().find(" to ") {
+                let min_s = after_from[..to_idx].trim();
+                let after_to = after_from[to_idx + 4..].trim();
+                let comma_parts: Vec<&str> = after_to.split(',').map(str::trim).collect();
+                let max_s = comma_parts.first().copied().unwrap_or("");
+                if let Some((mn, sfx1)) = parse_num_with_suffix(min_s) {
+                    min = Some(mn);
+                    if !sfx1.is_empty() {
+                        suffix = sfx1;
+                    }
+                }
+                if let Some((mx, sfx2)) = parse_num_with_suffix(max_s) {
+                    max = Some(mx);
+                    if suffix.is_empty() && !sfx2.is_empty() {
+                        suffix = sfx2;
+                    }
+                }
+                for extra in comma_parts.iter().skip(1) {
+                    let el = extra.to_ascii_lowercase();
+                    if let Some(rest) = el.strip_prefix("round to ") {
+                        if let Some((st, _)) = parse_num_with_suffix(rest) {
+                            if st > 0.0 {
+                                step = Some(st);
+                            }
+                        }
+                    }
+                }
+                if step.is_none() {
+                    if let (Some(mn), Some(mx)) = (min, max) {
+                        let span = (mx - mn).abs();
+                        step = Some(if span <= 3.0 {
+                            0.05
+                        } else if span <= 20.0 {
+                            0.1
+                        } else {
+                            1.0
+                        });
+                    }
+                }
+                if suffix.is_empty() && joined_lower.contains("perc.") && !spec0_low.contains('x') {
+                    // Only append % if the author didn't already put a multiplier suffix like "0.2x"
+                    let is_frac = max.map(|m| m <= 10.0).unwrap_or(false) && min.map(|m| m < 1.0).unwrap_or(false);
+                    if !is_frac {
+                        suffix = "%".to_string();
+                    }
+                }
+            }
+        } else if spec0_low.contains(" for ") {
+            kind = "select".to_string();
+            for item in spec0.split(',') {
+                let it = item.trim();
+                if let Some(idx) = it.to_ascii_lowercase().find(" for ") {
+                    let v = it[..idx].trim().to_string();
+                    let l = it[idx + 5..].trim().to_string();
+                    if !v.is_empty() && !l.is_empty() {
+                        options.push(CustomModeOption { value: v, label: l });
+                    }
+                }
+            }
+            if options.is_empty() {
+                kind = "text".to_string();
+            }
+        } else if spec0_low.starts_with("local file") {
+            kind = "file".to_string();
+            options = list_local_file_options(spec0, docs);
+        }
+
+        let value = user_overrides
+            .and_then(|u| u.get(&section, key))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|| default_val.clone());
+
+        out.push(CustomModeSetting {
+            section: section.clone(),
+            key: key.to_string(),
+            label,
+            tooltip,
+            kind,
+            default_val,
+            value,
+            options,
+            min,
+            max,
+            step,
+            suffix,
+            not_with,
+        });
+    }
+    out
+}
+
+/// Scans CSP Lua New Modes in `<ac>/extension/lua/new-modes/*/manifest.ini` and loads their
+/// `description.txt`, `settings.ini`, and user overrides from `<docs>/cfg/extension/state/lua/new_modes/`.
+pub fn scan_custom_modes(ac: &Path, docs: &Path) -> Vec<CustomModeInfo> {
     let dir = ac.join("extension").join("lua").join("new-modes");
     let Ok(rd) = fs::read_dir(&dir) else { return Vec::new() };
     let mut out = Vec::new();
@@ -2029,6 +2296,11 @@ pub fn scan_custom_modes(ac: &Path) -> Vec<CustomModeInfo> {
         let name = ini.get("ABOUT", "NAME").map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(&id).to_string();
         let author = ini.get("ABOUT", "AUTHOR").map(|s| s.trim().to_string()).unwrap_or_default();
         let description = ini.get("ABOUT", "DESCRIPTION").map(|s| s.trim().to_string()).unwrap_or_default();
+        let long_description = fs::read_to_string(p.join("description.txt"))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| description.clone());
         let base_mode = ini
             .get("RULES", "BASE_MODE")
             .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_uppercase())
@@ -2042,19 +2314,47 @@ pub fn scan_custom_modes(ac: &Path) -> Vec<CustomModeInfo> {
         let ai_limit = ini
             .get("RULES", "AI_LIMIT")
             .and_then(|s| s.split(';').next().unwrap_or("").trim().parse::<usize>().ok());
+        let fixed_ai_level = ini
+            .get("RULES", "AI_LEVEL")
+            .and_then(|s| s.split(';').next().unwrap_or("").trim().parse::<u32>().ok());
+        let fixed_penalties = ini
+            .get("RULES", "PENALTIES")
+            .and_then(|s| match s.split(';').next().unwrap_or("").trim() {
+                "0" => Some(false),
+                "1" => Some(true),
+                _ => None,
+            });
+        let opponent_noun = ini
+            .get("DISPLAY", "OPPONENT_NOUN")
+            .map(|s| s.split(';').next().unwrap_or("").trim().to_string())
+            .unwrap_or_default();
         let force_extended_physics = ini
             .get("TWEAKS", "FORCE_EXTENDED_PHYSICS")
             .map(|s| s.split(';').next().unwrap_or("").trim() == "1")
             .unwrap_or(false);
+
+        let user_ini = fs::read_to_string(custom_mode_settings_path(docs, &id))
+            .ok()
+            .map(|t| crate::ini::Ini::parse(&t));
+        let settings = fs::read_to_string(p.join("settings.ini"))
+            .ok()
+            .map(|t| parse_custom_mode_settings(&t, user_ini.as_ref(), docs))
+            .unwrap_or_default();
+
         out.push(CustomModeInfo {
             id,
             name,
             author,
             description,
+            long_description,
             base_mode,
             start_type,
             ai_limit,
+            fixed_ai_level,
+            fixed_penalties,
+            opponent_noun,
             force_extended_physics,
+            settings,
         });
     }
     out.sort_by(|a, b| cm_cmp(&a.name, &b.name));
@@ -2317,5 +2617,38 @@ mod tests {
         assert_eq!(normalize_author_url("racedepartment.com/downloads/123"), "https://racedepartment.com/downloads/123");
         assert_eq!(normalize_author_url("N/A"), "");
         assert_eq!(normalize_author_url("javascript:alert(1)"), "");
+    }
+
+    #[test]
+    fn custom_mode_settings_parser_handles_select_range_bool_hidden_and_overrides() {
+        let raw = "\
+[SETTINGS]
+TRANSITO=1 ; Trânsito; 0 for Madrugada, 1 for Leve, 2 for Normal, 3 for Intenso
+SOM=80 ; Volume do trânsito; from 0 to 100, round to 5
+SPEED_MULT=1 ; Top speed multiplier; from 0.2x to 2; perc.
+hidden_key = 0 ; Secret ; hidden
+raw_only = 57500
+
+[TWEAKS]
+SFP_TYRE_MODEL=0 ; SFP tyre model (alternative model); 1 or 0
+FROZEN_DRIVE=0 ; Frozen track; 1 or 0; not available with SFP_TYRE_MODEL
+";
+        let user = crate::ini::Ini::parse("[SETTINGS]\nTRANSITO=3\nSOM=65\n");
+        let items = parse_custom_mode_settings(raw, Some(&user), Path::new("."));
+        assert_eq!(items.len(), 5);
+        assert_eq!(items[0].key, "TRANSITO");
+        assert_eq!(items[0].kind, "select");
+        assert_eq!(items[0].options.len(), 4);
+        assert_eq!(items[0].value, "3");
+        assert_eq!(items[1].key, "SOM");
+        assert_eq!(items[1].kind, "range");
+        assert_eq!((items[1].min, items[1].max, items[1].step), (Some(0.0), Some(100.0), Some(5.0)));
+        assert_eq!(items[1].value, "65");
+        assert_eq!(items[2].key, "SPEED_MULT");
+        assert_eq!(items[2].suffix, "x");
+        assert_eq!(items[3].section, "TWEAKS");
+        assert_eq!(items[3].label, "SFP tyre model");
+        assert_eq!(items[3].tooltip, "alternative model");
+        assert_eq!(items[4].not_with.as_deref(), Some("SFP_TYRE_MODEL"));
     }
 }
