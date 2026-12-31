@@ -1262,18 +1262,39 @@ fn collect_node_transforms(
     node: &Kn5Node,
     parent: &[f32; 16],
     world_map: &mut HashMap<String, [f32; 16]>,
-    parent_map: &mut HashMap<String, [f32; 16]>,
+    dummy_parent_map: &mut HashMap<String, [f32; 16]>,
+    mesh_parent_map: &mut HashMap<String, [f32; 16]>,
 ) {
-    let world = match &node.kind {
-        Kn5NodeKind::Dummy(m) => mat4_mul(m, parent),
-        Kn5NodeKind::Mesh(_) => *parent,
-    };
     let key = node.name.to_ascii_lowercase();
-    world_map.entry(key.clone()).or_insert(world);
-    parent_map.entry(key).or_insert(*parent);
+    let world = match &node.kind {
+        Kn5NodeKind::Dummy(m) => {
+            dummy_parent_map.entry(key.clone()).or_insert(*parent);
+            mat4_mul(m, parent)
+        }
+        Kn5NodeKind::Mesh(_) => {
+            mesh_parent_map.entry(key.clone()).or_insert(*parent);
+            *parent
+        }
+    };
+    world_map.entry(key).or_insert(world);
     for ch in &node.children {
-        collect_node_transforms(ch, &world, world_map, parent_map);
+        collect_node_transforms(ch, &world, world_map, dummy_parent_map, mesh_parent_map);
     }
+}
+
+/// Returns true when an inserted `.kn5` contains top-level AC physics wheel rig nodes
+/// (`WHEEL_LF`..`WHEEL_RR`). In Assetto Corsa, these nodes are always positioned in car-root
+/// space regardless of where `INSERT_AFTER` places them in the scene graph (e.g. under a
+/// rotated `CAR` dummy like in `ac_legends_gtc_porsche_911_swb`).
+fn is_ac_car_root_rig(root: &Kn5Node) -> bool {
+    fn has_wheel_node(node: &Kn5Node, depth: usize) -> bool {
+        let u = node.name.trim().to_ascii_uppercase();
+        if matches!(u.as_str(), "WHEEL_LF" | "WHEEL_RF" | "WHEEL_LR" | "WHEEL_RR") {
+            return true;
+        }
+        depth < 2 && node.children.iter().any(|ch| has_wheel_node(ch, depth + 1))
+    }
+    has_wheel_node(root, 0)
 }
 
 #[derive(Serialize)]
@@ -1801,10 +1822,18 @@ pub fn build_showroom_car_opts(
 
     // Collect world & parent transforms of every node in the primary KN5:
     // - INSERT_IN attaches as a child of the target (uses target's world transform)
-    // - INSERT_AFTER attaches as a sibling of the target (uses target's parent transform)
+    // - INSERT_AFTER attaches as a sibling of the target (uses target mesh's parent transform,
+    //   falling back to target dummy's parent transform if no mesh shares the name).
     let mut node_transforms: HashMap<String, [f32; 16]> = HashMap::new();
-    let mut parent_transforms: HashMap<String, [f32; 16]> = HashMap::new();
-    collect_node_transforms(&primary.root, &IDENTITY, &mut node_transforms, &mut parent_transforms);
+    let mut dummy_parent_transforms: HashMap<String, [f32; 16]> = HashMap::new();
+    let mut mesh_parent_transforms: HashMap<String, [f32; 16]> = HashMap::new();
+    collect_node_transforms(
+        &primary.root,
+        &IDENTITY,
+        &mut node_transforms,
+        &mut dummy_parent_transforms,
+        &mut mesh_parent_transforms,
+    );
 
     // Master texture pool: start with primary KN5 embedded textures
     let mut tex_pool: HashMap<String, Vec<u8>> = std::mem::take(&mut primary.textures);
@@ -1823,8 +1852,15 @@ pub fn build_showroom_car_opts(
         }
         let anchor = if let Some(ref target) = rule.insert_in {
             node_transforms.get(&target.to_ascii_lowercase()).copied().unwrap_or(IDENTITY)
+        } else if is_ac_car_root_rig(&ins_kn5.root) {
+            IDENTITY
         } else if let Some(ref target) = rule.insert_after {
-            parent_transforms.get(&target.to_ascii_lowercase()).copied().unwrap_or(IDENTITY)
+            let key = target.to_ascii_lowercase();
+            mesh_parent_transforms
+                .get(&key)
+                .or_else(|| dummy_parent_transforms.get(&key))
+                .copied()
+                .unwrap_or(IDENTITY)
         } else {
             IDENTITY
         };
@@ -2196,7 +2232,7 @@ pub fn pack_model_and_textures(
 // ------------------------------------------------------------------ On-disk mini 3D cache
 
 const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
-const DISK_CACHE_VER: u32 = 8;
+const DISK_CACHE_VER: u32 = 9;
 const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
 const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -3084,6 +3120,61 @@ mod tests {
             let v_off = cop["v_off"].as_u64().unwrap() as usize;
             let z = f32::from_le_bytes(bin[v_off + 8..v_off + 12].try_into().unwrap());
             assert!(z < 0.9, "expected copiloto seated inside cabin (z < 0.9), not on front wheel/hood, got z={z}");
+        }
+    }
+
+    #[test]
+    fn real_porsche_911_swb_wheels_sit_on_ground_not_roof() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if ac.join("content/cars/ac_legends_gtc_porsche_911_swb/porsche_911swb.kn5").is_file() {
+            let built = build_showroom_car(ac, "ac_legends_gtc_porsche_911_swb", "47_daytona_1969").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let bin = &built.payload[4 + hlen..];
+            let bb: Vec<f64> = hdr["bbox"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            assert!(
+                bb[1] > -0.15 && bb[4] < 1.55,
+                "expected Porsche 911 SWB bbox without roof/underground wheels, got bbox={bb:?}"
+            );
+            let mut tire_meshes = 0usize;
+            for m in hdr["meshes"].as_array().unwrap() {
+                let name = m["name"].as_str().unwrap_or("");
+                if name.to_ascii_lowercase().contains("geo_tire") {
+                    tire_meshes += 1;
+                    let v_off = m["v_off"].as_u64().unwrap() as usize;
+                    let v_count = m["v_count"].as_u64().unwrap() as usize;
+                    let (mut min_y, mut max_y) = (f32::INFINITY, f32::NEG_INFINITY);
+                    for i in 0..v_count {
+                        let o = v_off + i * 32;
+                        let y = f32::from_le_bytes(bin[o + 4..o + 8].try_into().unwrap());
+                        min_y = min_y.min(y);
+                        max_y = max_y.max(y);
+                    }
+                    assert!(
+                        min_y > -0.1 && max_y < 0.8,
+                        "expected tire {name} on ground (y in [-0.1, 0.8]), got [{min_y}, {max_y}]"
+                    );
+                }
+            }
+            assert_eq!(tire_meshes, 4, "expected 4 torq_thrust_magnesium tire meshes");
+        }
+
+        // Also verify INSERT_AFTER mesh-parent preference on C8 Z06 70th badge (stays on door, not shifted +0.85m)
+        if ac.join("content/cars/GCP_jw_chevrolet_c8_zo6_z07/jw_chevrolet_c8_zo6_z07.kn5").is_file() {
+            let built = build_showroom_car(ac, "GCP_jw_chevrolet_c8_zo6_z07", "G1W_white_pearl_70th").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let bin = &built.payload[4 + hlen..];
+            if let Some(m) = hdr["meshes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["name"].as_str() == Some("GEO_DOOR_L_SUB2"))
+            {
+                let v_off = m["v_off"].as_u64().unwrap() as usize;
+                let x = f32::from_le_bytes(bin[v_off..v_off + 4].try_into().unwrap());
+                assert!(x.abs() < 1.1, "expected 70th door badge on door (|x| < 1.1), got x={x}");
+            }
         }
     }
 }
