@@ -1000,6 +1000,9 @@ fn parse_ext_config_into(
                 if let Some(fc) = kv_get(&kvs, "FRESNELC").and_then(|v| v.parse::<f32>().ok()) {
                     props.push(("fresnelC".to_string(), vec![fc.clamp(0.01, 0.5)]));
                 }
+                if let Some(cs) = kv_get(&kvs, "COLOREDSPECULAR").and_then(|v| v.parse::<f32>().ok()) {
+                    props.push(("extColoredReflection".to_string(), vec![cs.clamp(0.0, 1.0)]));
+                }
                 if !props.is_empty() {
                     out.shader_overrides.push(ShaderOverride {
                         materials,
@@ -1347,18 +1350,25 @@ fn classify_material(m: &Kn5Material) -> &'static str {
         || nm.contains("dash")
     {
         "matte"
-    } else if nm.contains("chrome") || nm.contains("mirror") || (m.fresnel_max >= 0.85 && m.specular >= 0.6) {
+    } else if (nm.contains("chrome") || nm.contains("mirror") || nm.contains("cromo"))
+        && !nm.contains("paint")
+        && !nm.contains("body")
+        && !nm.contains("livery")
+    {
         "chrome"
     } else if sh.contains("carpaint")
+        || sh.contains("damage_dirt")
         || nm.contains("body")
         || nm.contains("paint")
         || nm.contains("chassi")
         || nm.contains("livery")
         || nm.contains("skin")
         || (sh.contains("multimap") && (m.fresnel_max >= 0.14 || m.fresnel_c >= 0.14))
-        || m.fresnel_max >= 0.35
+        || (m.fresnel_max >= 0.35 && m.fresnel_c < 0.45)
     {
         "paint"
+    } else if m.fresnel_c >= 0.45 && m.fresnel_max >= 0.90 && m.specular >= 0.7 {
+        "chrome"
     } else if m.emissive[0] > 0.5 || m.emissive[1] > 0.5 || m.emissive[2] > 0.5 {
         "light"
     } else {
@@ -2105,7 +2115,7 @@ pub fn pack_model_and_textures(
 // ------------------------------------------------------------------ On-disk mini 3D cache
 
 const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
-const DISK_CACHE_VER: u32 = 5;
+const DISK_CACHE_VER: u32 = 6;
 const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
 const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -2917,5 +2927,23 @@ mod tests {
             assert!(is_kn5_geometry_scrambled(&p_scr));
             assert!(!is_kn5_geometry_scrambled(&p_cln));
         }
+    }
+
+    #[test]
+    fn real_ferrari_499p_carpaint_classifies_as_paint_not_chrome() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/ferrari_499p_2023/ferrari_499p.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "ferrari_499p_2023", "Skin00").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let paint_mat = hdr["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"].as_str() == Some("EXT_CARPAINT"))
+            .expect("missing EXT_CARPAINT material");
+        assert_eq!(paint_mat["kind"].as_str(), Some("paint"));
     }
 }

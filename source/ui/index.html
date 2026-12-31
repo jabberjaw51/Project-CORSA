@@ -7646,40 +7646,44 @@ void main() {
   float alpha = 1.0;
 
   if (uMatKind < 0.5) {
-    // Deep Liquid-Metal Automotive Paint + Razor-Sharp Clearcoat (zero plastic chalkiness!)
-    float specMask = uHasMaps > 0.5 ? clamp(maps.r * 1.18, 0.10, 1.0) : 0.82;
+    // Energy-conserving Automotive Paint + Clearcoat (respects car's own Fresnel/CSP without stacking white haze)
+    float specMask = uHasMaps > 0.5 ? clamp(maps.r * 1.08, 0.08, 1.0) : 0.78;
     float gloss = uHasMaps > 0.5 ? clamp(maps.g, 0.22, 0.98) : clamp(log2(max(uSpecExp, 2.0)) / 8.0, 0.55, 0.94);
-    float reflMask = uHasMaps > 0.5 ? clamp(maps.b, 0.12, 1.0) : clamp(uFresnel, 0.48, 0.98);
-    float baseRough = clamp(sqrt(pow(clamp(1.0 - gloss * 0.78, 0.14, 0.64), 2.0) + specAA * 0.70), 0.14, 0.80);
-    float metallic = clamp((detFlake * 0.55 + specMask * 0.42) * reflMask, 0.10, 0.76);
+    float reflMask = uHasMaps > 0.5 ? clamp(maps.b, 0.12, 1.0) : clamp(uFresnel, 0.42, 0.95);
+    float baseRough = clamp(sqrt(pow(clamp(1.0 - gloss * 0.76, 0.16, 0.66), 2.0) + specAA * 0.70), 0.16, 0.82);
+    float metallic = clamp((detFlake * 0.50 + specMask * 0.36) * reflMask, 0.08, 0.68);
 
     vec3 F0base = mix(vec3(0.04), albedo, metallic);
     vec3 Fbase = fresnelSchlick(NdotV, F0base);
 
-    float coatStrength = clamp(reflMask * 1.05 + 0.20, 0.28, 1.0) * seamDamp;
-    float rawCoatRough = mix(0.11, 0.024, gloss) * mix(1.0, 0.56, clamp(uExtraSharp, 0.0, 1.0));
-    float coatRough = clamp(sqrt(rawCoatRough * rawCoatRough + specAA), 0.024, 0.62);
-    float fExp = clamp(uFresnelExp, 2.2, 6.5);
-    float Fcoat = mix(clamp(uFresnelC * 0.35 + 0.055, 0.055, 0.24), clamp(uFresnel * 0.95 + 0.28, 0.68, 0.98), pow(1.0 - NdotV, fExp)) * seamDamp;
+    float coatStrength = clamp(reflMask * 0.92 + 0.12, 0.24, 0.95) * seamDamp;
+    float rawCoatRough = mix(0.12, 0.026, gloss) * mix(1.0, 0.60, clamp(uExtraSharp, 0.0, 1.0));
+    float coatRough = clamp(sqrt(rawCoatRough * rawCoatRough + specAA), 0.026, 0.64);
+    float fExp = clamp(uFresnelExp, 3.0, 6.5);
+    float f0Coat = clamp(uFresnelC * 0.48, 0.028, 0.13);
+    float fMaxCoat = clamp(max(uFresnel, 0.42) * 0.82, 0.36, 0.86);
+    float Fcoat = mix(f0Coat, fMaxCoat, pow(1.0 - NdotV, fExp)) * seamDamp;
 
-    vec3 kD = (1.0 - Fcoat * 0.72) * (vec3(1.0) - Fbase * 0.55) * (1.0 - metallic * 0.48);
+    // Energy conservation: light passing through the clearcoat into the base paint is attenuated by (1 - Fcoat)
+    float underCoat = 1.0 - Fcoat * coatStrength * 0.88;
+    vec3 kD = underCoat * (vec3(1.0) - Fbase * 0.45) * (1.0 - metallic * 0.42);
 
     float specB1 = D_GGX(max(dot(N, H1), 0.0), baseRough) * G_Smith(NdotV, NdotL1, baseRough) / (4.0 * NdotV + 0.05) * shadow;
     float specB3 = D_GGX(max(dot(N, H3), 0.0), baseRough) * G_Smith(NdotV, NdotL3, baseRough) / (4.0 * NdotV + 0.05);
-    vec3 baseSpec = Fbase * (C1 * specB1 * 0.55 + C3 * specB3 * 0.30) * specMask;
-    vec3 baseEnv = sampleEnv(R, baseRough) * Fbase * reflMask * 0.72 * mix(0.55, 1.0, groundAO);
+    vec3 baseSpec = Fbase * (C1 * specB1 * 0.46 + C3 * specB3 * 0.24) * specMask * underCoat;
+    vec3 baseEnv = sampleEnv(R, baseRough) * Fbase * reflMask * 0.38 * underCoat * mix(0.55, 1.0, groundAO);
 
-    float sCoat1 = D_GGX(max(dot(N, H1), 0.0), max(0.022, coatRough)) * G_Smith(NdotV, NdotL1, max(0.022, coatRough)) / (4.0 * NdotV + 0.04) * shadow;
-    float sCoat2 = D_GGX(max(dot(N, H2), 0.0), max(0.032, coatRough * 1.4)) * G_Smith(NdotV, NdotL2, max(0.032, coatRough * 1.4)) / (4.0 * NdotV + 0.04);
-    float sCoat3 = D_GGX(max(dot(N, H3), 0.0), max(0.022, coatRough)) * G_Smith(NdotV, NdotL3, max(0.022, coatRough)) / (4.0 * NdotV + 0.04);
-    vec3 specCoat = (C1 * sCoat1 * 0.40 + C2 * sCoat2 * 0.14 + C3 * sCoat3 * 0.24) * coatStrength;
+    float sCoat1 = D_GGX(max(dot(N, H1), 0.0), max(0.024, coatRough)) * G_Smith(NdotV, NdotL1, max(0.024, coatRough)) / (4.0 * NdotV + 0.04) * shadow;
+    float sCoat2 = D_GGX(max(dot(N, H2), 0.0), max(0.034, coatRough * 1.4)) * G_Smith(NdotV, NdotL2, max(0.034, coatRough * 1.4)) / (4.0 * NdotV + 0.04);
+    float sCoat3 = D_GGX(max(dot(N, H3), 0.0), max(0.024, coatRough)) * G_Smith(NdotV, NdotL3, max(0.024, coatRough)) / (4.0 * NdotV + 0.04);
+    vec3 specCoat = (C1 * sCoat1 * 0.36 + C2 * sCoat2 * 0.12 + C3 * sCoat3 * 0.20) * coatStrength;
     if (uSunSpec > 0.05) {
-      specCoat += C1 * pow(max(dot(N, H1), 0.0), clamp(uSunSpecExp * mix(1.0, 0.22, specAA * 3.5), 24.0, 480.0)) * min(uSunSpec, 8.0) * 0.22 * NdotL1 * shadow * seamDamp;
+      specCoat += C1 * pow(max(dot(N, H1), 0.0), clamp(uSunSpecExp * mix(1.0, 0.22, specAA * 3.5), 24.0, 480.0)) * min(uSunSpec, 6.0) * 0.18 * NdotL1 * shadow * seamDamp;
     }
 
-    float coloredAmt = clamp(max(uColoredRefl, uReflMode >= 1.5 ? 0.32 : 0.0), 0.0, 1.0);
-    vec3 reflTint = mix(vec3(1.0), mix(vec3(1.0), albedo * 1.45, 0.72), coloredAmt);
-    vec3 coatEnv = sampleEnv(R, coatRough) * reflTint * Fcoat * coatStrength * 1.08 * mix(0.58, 1.0, groundAO);
+    float coloredAmt = clamp(max(uColoredRefl, uReflMode >= 1.5 ? 0.30 : 0.0), 0.0, 1.0);
+    vec3 reflTint = mix(vec3(1.0), mix(vec3(1.0), albedo * 1.35, 0.68), coloredAmt);
+    vec3 coatEnv = sampleEnv(R, coatRough) * reflTint * Fcoat * coatStrength * 0.80 * mix(0.58, 1.0, groundAO);
 
     lit = diffLit * kD + baseSpec + baseEnv + specCoat * reflTint + coatEnv;
   } else if (uMatKind < 1.5) {
