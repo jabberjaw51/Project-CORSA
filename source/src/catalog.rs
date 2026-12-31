@@ -716,6 +716,7 @@ const KNOWN_BRANDS: &[(&str, &[&str])] = &[
     ("Gordon Murray", &["gordon murray", "gma"]),
     ("Haas", &["haas"]),
     ("Hennessey", &["hennessey"]),
+    ("HiPole Vento", &["hipole vento", "hipole"]),
     ("Holden", &["holden"]),
     ("Honda", &["honda"]),
     ("Hot Wheels", &["hot wheels", "hotwheels", "teku", "silencerz", "street breed", "wave rippers", "roadbeast", "racing drone", "metal maniacs", "dune ratz", "scorchers"]),
@@ -890,7 +891,7 @@ fn match_known_brand_exact(raw: &str) -> Option<&'static str> {
     None
 }
 
-fn detect_brand_in_text(text: &str) -> Option<&'static str> {
+fn detect_brand_in_text(text: &str, allow_model_hints: bool) -> Option<&'static str> {
     let lower = text.to_lowercase().replace('_', " ").replace('-', " ");
     // Check explicit manufacturer names first (preferring longer aliases like "alfa romeo" before "mg").
     let mut best: Option<(usize, &'static str)> = None;
@@ -912,11 +913,13 @@ fn detect_brand_in_text(text: &str) -> Option<&'static str> {
     if let Some((_, b)) = best {
         return Some(b);
     }
-    // Check known model / mod-codename hints.
-    for (hint, canon) in MODEL_BRAND_HINTS {
-        let norm_h = hint.replace('_', " ").replace('-', " ");
-        if has_word(&lower, &norm_h) {
-            return Some(canon);
+    if allow_model_hints {
+        // Check known model / mod-codename hints only when raw_brand is a modder/pack or empty.
+        for (hint, canon) in MODEL_BRAND_HINTS {
+            let norm_h = hint.replace('_', " ").replace('-', " ");
+            if has_word(&lower, &norm_h) {
+                return Some(canon);
+            }
         }
     }
     None
@@ -975,13 +978,15 @@ pub fn normalize_brand(raw_brand: &str, car_id: &str, car_name: &str, tags: &[St
     // Check if raw_brand itself contains a known brand (e.g. "BSR GT3" won't, "Alfa Romeo Racing" will).
     let looks_noisy = is_placeholder_or_modder_brand(trimmed);
     if !looks_noisy {
-        if let Some(canon) = detect_brand_in_text(trimmed) {
+        if let Some(canon) = detect_brand_in_text(trimmed, false) {
             return canon.to_string();
         }
     }
     // Try extracting the real manufacturer from the car's name, folder id, and tags.
+    // Only apply loose model-name hints (like "uno" -> Fiat) when raw_brand is empty or a modder/pack,
+    // so genuine/custom brands like "HiPole Vento" ("Vento Uno") are never hijacked.
     let combined = format!("{car_name} {car_id} {}", tags.join(" "));
-    if let Some(canon) = detect_brand_in_text(&combined) {
+    if let Some(canon) = detect_brand_in_text(&combined, looks_noisy) {
         return canon.to_string();
     }
     if trimmed.eq_ignore_ascii_case("traffic") || trimmed.eq_ignore_ascii_case("tráfego") {
@@ -1139,7 +1144,7 @@ pub fn brand_country(brand: &str) -> Option<&'static str> {
         "gurgel" | "puma" | "troller" | "miura" | "santa matilde" | "agrale" | "lobini" | "metal moro" | "formula truck" => Some("Brazil"),
         "berta" | "crespi" | "torino" | "pronello" | "bucci" | "anasagasti" => Some("Argentina"),
         "lada" | "moskvich" | "gaz" | "uaz" | "kamaz" | "marussia" | "zaz" => Some("Russia"),
-        "byd" | "geely" | "mg motor" | "nio" | "xiaomi" | "lynk & co" | "hongqi" | "chery" | "gwm" => Some("China"),
+        "byd" | "geely" | "mg motor" | "nio" | "xiaomi" | "lynk & co" | "hongqi" | "chery" | "gwm" | "hipole vento" | "hipole" => Some("China"),
         "dacia" => Some("Romania"),
         "zenvo" => Some("Denmark"),
         "sauber" => Some("Switzerland"),
@@ -2493,6 +2498,8 @@ mod tests {
         assert_eq!(normalize_brand("BSR GT3", "rss_gtm_adonis_v8_evo", "BSR - Aston Martin Vantage GT3 EVO", &[]), "Aston Martin");
         assert_eq!(normalize_brand("Teku", "Bassline", "Hot Wheels - Teku: Bassline", &[]), "Hot Wheels");
         assert_eq!(normalize_brand("Roadbeast", "hwzotic", "Hot Wheels - HW35 Roadbeast: Zotic", &[]), "Hot Wheels");
+        assert_eq!(normalize_brand("HiPole Vento", "hipole_vento_uno", "Vento Uno", &[]), "HiPole Vento");
+        assert_eq!(normalize_brand("VentoMotors", "ventomotors_uno_concept", "VentoMotors Uno Prototype", &[]), "VentoMotors");
         assert_eq!(normalize_class("BCRC GT3", "Aston Martin", "rss_gtm_adonis_v8_evo", "Aston Martin Vantage GT3 EVO", &[], Some(550.0)), "GT3");
         assert_eq!(normalize_class("street drift", "Nissan", "wdts_nissan_180sx", "Nissan 180SX WDT Street", &[], Some(320.0)), "Drift");
         assert_eq!(normalize_class("Group C", "Porsche", "ks_porsche_962c", "Porsche 962C", &[], Some(680.0)), "Prototypes / LMP");

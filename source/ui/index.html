@@ -4960,7 +4960,7 @@ function isBrazilPopularAuto(c) {
       || /\bup!\b|\bvw\s+up\b|\bvolkswagen\s+up\b/.test(txt);
   }
   if (/\bfiat\b/.test(brand)) {
-    if (/\b(126p?|805|coupe|abarth\s*500\s*assetto|500\s*assetto|x1\/9|barchetta|dino|131\s*abarth)\b/.test(txt)) return false;
+    if (/\b(vento|hipole|126p?|805|coupe|abarth\s*500\s*assetto|500\s*assetto|x1\/9|barchetta|dino|131\s*abarth)\b/.test(txt)) return false;
     return /\b(uno|palio|tipo|125\s*multicarga|multicarga|mobi|argo|cronos|strada|toro|punto|bravo|stilo|siena|marea|tempra|elba|premio|fiorino|147|pulse|fastback|idea|linea|doblo)\b/.test(txt);
   }
   if (/\bhonda\b/.test(brand)) {
@@ -8817,12 +8817,15 @@ void main() {
     const sig = abortCtrl.signal;
     const seq = ++loadSeq;
 
+    const force3d = !!(S && Array.isArray(S.force_3d_cars) && S.force_3d_cars.includes(carId));
+    const f3q = force3d ? "&force3d=1" : "";
+
     // Fast skin swap path: keep current 3D car smoothly rotating while swapping only the skin's changed textures
     if (sameCar && curSkinFast) {
       if (visualEl) visualEl.classList.add("has-3d");
       if (!rafId) rafId = requestAnimationFrame(drawFrame);
       try {
-        const dUrl = `/api/car/skin-delta?id=${encodeURIComponent(carId)}&skin=${encodeURIComponent(skinId)}&prev=${encodeURIComponent(prevSkin)}&t=${T}`;
+        const dUrl = `/api/car/skin-delta?id=${encodeURIComponent(carId)}&skin=${encodeURIComponent(skinId)}&prev=${encodeURIComponent(prevSkin)}${f3q}&t=${T}`;
         const dres = await fetch(dUrl, { signal: sig });
         if (dres.ok) {
           const dbuf = await dres.arrayBuffer();
@@ -8853,8 +8856,21 @@ void main() {
 
     try {
       // Single atomic HTTP fetch containing geometry + ALL referenced textures (PC3B) + load real AC HDRI in parallel
-      const url = `/api/car/model3d?id=${encodeURIComponent(carId)}&skin=${encodeURIComponent(skinId)}&bundle=1&t=${T}`;
+      const url = `/api/car/model3d?id=${encodeURIComponent(carId)}&skin=${encodeURIComponent(skinId)}&bundle=1${f3q}&t=${T}`;
       const [res] = await Promise.all([fetch(url, { signal: sig }), ensureEnvLoaded(preset)]);
+      if (res.status === 422) {
+        if (seq !== loadSeq || sig.aborted) return;
+        const c = (cat.cars || []).find((x) => x.id === carId);
+        if (c) c.is_encrypted = true;
+        if (visualEl) visualEl.classList.remove("has-3d");
+        pause();
+        if (tab === "garage" && G.carId === carId && (!hostEl || hostEl.id === "gt-3d-host")) {
+          render();
+        } else if (hintEl) {
+          hintEl.textContent = t("showroom_encrypted_2d_hint");
+        }
+        return;
+      }
       if (!res.ok) throw new Error("3D unavailable");
       const buf = await res.arrayBuffer();
       if (seq !== loadSeq || sig.aborted) return;

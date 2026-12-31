@@ -1155,12 +1155,81 @@ pub fn is_kn5_encrypted(path: &Path) -> bool {
     contains_subslice(&tail, b"__AC_SHADERS_PATCH_KN5ENC") || contains_subslice(&tail, b"KN5ENC")
 }
 
+/// Sentinel error message returned when a car's 3D model is encrypted or has crystal-scrambled geometry.
+pub const ENCRYPTED_3D_SENTINEL: &str = "__ENCRYPTED_3D__";
+
 /// Checks whether a car's primary `.kn5` (the model loaded by the 3D showroom) is encrypted.
 pub fn is_car_dir_encrypted(car_dir: &Path) -> bool {
     match find_primary_kn5(car_dir) {
         Ok(p) => is_kn5_encrypted(&p),
         Err(_) => false,
     }
+}
+
+/// Detects CSP/AC crystal-scrambled geometry (including files whose footer tag was stripped by
+/// failed decryptors such as `AC_CENTRALE_DECRYPT`, leaving vertex normals randomly sign-flipped).
+/// Clean cars score ~0–2% inverted pairs / ~0–0.5% normal cancellation; scrambled cars score ~73% / ~58%.
+pub fn is_kn5_geometry_scrambled(kn5: &Kn5File) -> bool {
+    const MAX_SAMPLE_TRIS: usize = 2000;
+    let mut total = 0usize;
+    let mut neg_dot = 0usize;
+    let mut cancel = 0usize;
+
+    fn walk(node: &Kn5Node, total: &mut usize, neg_dot: &mut usize, cancel: &mut usize) {
+        if *total >= MAX_SAMPLE_TRIS || !node.active || is_static_hidden_name(&node.name) {
+            return;
+        }
+        if let Kn5NodeKind::Mesh(m) = &node.kind {
+            if m.active && m.is_visible && m.is_renderable && m.verts.len() >= 3 && m.indices.len() >= 3 {
+                let tri_count = m.indices.len() / 3;
+                let step = (tri_count / 250).max(1) * 3;
+                let mut t = 0usize;
+                while t + 2 < m.indices.len() && *total < MAX_SAMPLE_TRIS {
+                    let i0 = m.indices[t] as usize;
+                    let i1 = m.indices[t + 1] as usize;
+                    let i2 = m.indices[t + 2] as usize;
+                    t += step;
+                    if i0 >= m.verts.len() || i1 >= m.verts.len() || i2 >= m.verts.len() {
+                        continue;
+                    }
+                    let v0 = m.verts[i0];
+                    let v1 = m.verts[i1];
+                    let v2 = m.verts[i2];
+                    let n0 = [v0[3], v0[4], v0[5]];
+                    let n1 = [v1[3], v1[4], v1[5]];
+                    let n2 = [v2[3], v2[4], v2[5]];
+                    let l0 = (n0[0] * n0[0] + n0[1] * n0[1] + n0[2] * n0[2]).sqrt();
+                    let l1 = (n1[0] * n1[0] + n1[1] * n1[1] + n1[2] * n1[2]).sqrt();
+                    let l2 = (n2[0] * n2[0] + n2[1] * n2[1] + n2[2] * n2[2]).sqrt();
+                    if !l0.is_finite() || !l1.is_finite() || !l2.is_finite() || l0 < 0.1 || l1 < 0.1 || l2 < 0.1 {
+                        continue;
+                    }
+                    *total += 1;
+                    let d01 = (n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2]) / (l0 * l1);
+                    let d12 = (n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]) / (l1 * l2);
+                    let d20 = (n2[0] * n0[0] + n2[1] * n0[1] + n2[2] * n0[2]) / (l2 * l0);
+                    if d01 < -0.2 || d12 < -0.2 || d20 < -0.2 {
+                        *neg_dot += 1;
+                    }
+                    let ax = (n0[0] / l0 + n1[0] / l1 + n2[0] / l2) / 3.0;
+                    let ay = (n0[1] / l0 + n1[1] / l1 + n2[1] / l2) / 3.0;
+                    let az = (n0[2] / l0 + n1[2] / l1 + n2[2] / l2) / 3.0;
+                    if (ax * ax + ay * ay + az * az).sqrt() < 0.45 {
+                        *cancel += 1;
+                    }
+                }
+            }
+        }
+        for ch in &node.children {
+            walk(ch, total, neg_dot, cancel);
+            if *total >= MAX_SAMPLE_TRIS {
+                break;
+            }
+        }
+    }
+
+    walk(&kn5.root, &mut total, &mut neg_dot, &mut cancel);
+    total >= 100 && neg_dot * 100 >= total * 35 && cancel * 100 >= total * 25
 }
 
 fn is_static_hidden_name(name: &str) -> bool {
@@ -1604,11 +1673,25 @@ fn emit_node(node: &Kn5Node, parent: &[f32; 16], ctx: &mut EmitCtx<'_>) {
 
 /// Build the complete 3D showroom scene for a car and skin, applying CSP `ext_config.ini` rules.
 pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<BuiltShowroomCar> {
+    build_showroom_car_opts(ac_root, car_id, skin, false)
+}
+
+/// Same as `build_showroom_car`, with an option to bypass encrypted/scrambled-geometry rejection
+/// when the user explicitly requests 3D for an encrypted car.
+pub fn build_showroom_car_opts(
+    ac_root: &Path,
+    car_id: &str,
+    skin: &str,
+    allow_encrypted: bool,
+) -> Result<BuiltShowroomCar> {
     let car_dir = ac_root.join("content/cars").join(car_id);
     if !car_dir.is_dir() {
         bail!("car folder not found: {car_id}");
     }
     let primary_path = find_primary_kn5(&car_dir)?;
+    if !allow_encrypted && is_kn5_encrypted(&primary_path) {
+        bail!("{ENCRYPTED_3D_SENTINEL}");
+    }
     let primary_name = primary_path
         .file_name()
         .and_then(|s| s.to_str())
@@ -1617,6 +1700,9 @@ pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<Bu
 
     let raw = fs::read(&primary_path)?;
     let mut primary = parse_kn5(&raw)?;
+    if !allow_encrypted && is_kn5_geometry_scrambled(&primary) {
+        bail!("{ENCRYPTED_3D_SENTINEL}");
+    }
 
     // Parse CSP ext_config.ini (car extension first, then skin-specific override) + blurred_objects.ini
     let mut csp = CspConfig::default();
@@ -2019,7 +2105,7 @@ pub fn pack_model_and_textures(
 // ------------------------------------------------------------------ On-disk mini 3D cache
 
 const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
-const DISK_CACHE_VER: u32 = 4;
+const DISK_CACHE_VER: u32 = 5;
 const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
 const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -2783,5 +2869,53 @@ mod tests {
         assert!(is_kn5_encrypted(&bad_magic));
 
         let _ = fs::remove_dir_all(&dir);
+
+        // Verify geometric crystal detector on clean vs sign-scrambled normals
+        let mut clean_verts = Vec::new();
+        let mut scr_verts = Vec::new();
+        let mut indices = Vec::new();
+        for i in 0..150u16 {
+            let b = i * 3;
+            clean_verts.push([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+            clean_verts.push([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
+            clean_verts.push([0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
+            scr_verts.push([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+            scr_verts.push([1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0]);
+            scr_verts.push([0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
+            indices.extend_from_slice(&[b, b + 1, b + 2]);
+        }
+        let mk = |verts: Vec<[f32; 8]>| Kn5File {
+            version: 6,
+            textures: HashMap::new(),
+            materials: Vec::new(),
+            root: Kn5Node {
+                name: "root".into(),
+                active: true,
+                kind: Kn5NodeKind::Mesh(Kn5Mesh {
+                    name: "body".into(),
+                    active: true,
+                    is_visible: true,
+                    is_transparent: false,
+                    is_renderable: true,
+                    material_id: 0,
+                    verts,
+                    indices: indices.clone(),
+                }),
+                children: Vec::new(),
+            },
+        };
+        assert!(!is_kn5_geometry_scrambled(&mk(clean_verts)));
+        assert!(is_kn5_geometry_scrambled(&mk(scr_verts)));
+
+        // Optional real-disk check for a known crystal-scrambled car vs its clean counterpart
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        let scr_polo = ac.join("content/cars/acdz_ramy_polo_2014/vw_polo_gti_2014.kn5");
+        let clean_polo = ac.join("content/cars/vw_polo_gti_2014/vw_polo_gti_2014.kn5");
+        if scr_polo.is_file() && clean_polo.is_file() {
+            let p_scr = parse_kn5(&fs::read(&scr_polo).unwrap()).unwrap();
+            let p_cln = parse_kn5(&fs::read(&clean_polo).unwrap()).unwrap();
+            assert!(is_kn5_geometry_scrambled(&p_scr));
+            assert!(!is_kn5_geometry_scrambled(&p_cln));
+        }
     }
 }

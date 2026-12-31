@@ -232,6 +232,7 @@ fn write_response(stream: &mut TcpStream, r: &Resp) -> std::io::Result<()> {
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
+        422 => "Unprocessable Entity",
         _ => "Error",
     };
     let head = format!(
@@ -2369,8 +2370,14 @@ fn resolve_cached_model(
     ac: &Path,
     id: &str,
     skin: &str,
+    allow_encrypted: bool,
 ) -> Result<(Arc<Vec<u8>>, Arc<BTreeMap<String, Vec<u8>>>, bool)> {
     let skin_independent = crate::kn5::car_skin_is_independent(ac, id, skin);
+    if allow_encrypted {
+        let build_skin = if skin_independent { "" } else { skin };
+        let built = crate::kn5::build_showroom_car_opts(ac, id, build_skin, true)?;
+        return Ok((Arc::new(built.payload), Arc::new(built.textures), skin_independent));
+    }
     let cache_key = if skin_independent { id.to_string() } else { format!("{id}\0{skin}") };
     let fp = crate::kn5::car_source_fingerprint(ac, id, skin, skin_independent);
 
@@ -2406,7 +2413,7 @@ fn resolve_cached_model(
 
     // 3. Fresh parse from KN5 (+ background save to disk mini cache)
     let build_skin = if skin_independent { "" } else { skin };
-    let built = crate::kn5::build_showroom_car(ac, id, build_skin)?;
+    let built = crate::kn5::build_showroom_car_opts(ac, id, build_skin, false)?;
     let p_arc = Arc::new(built.payload);
     let t_arc = Arc::new(built.textures);
 
@@ -2439,11 +2446,12 @@ fn api_car_model3d(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Resp {
     let id = query.get("id").map(|s| s.as_str()).unwrap_or("");
     let skin = query.get("skin").map(|s| s.as_str()).unwrap_or("");
     let want_bundle = query.get("bundle").map(|s| s == "1").unwrap_or(false);
+    let force_3d = query.get("force3d").map(|s| s == "1").unwrap_or(false);
     if !safe_segment(id) || (!skin.is_empty() && !safe_segment(skin)) {
         return Resp::err(400, "invalid car or skin id");
     }
     let ac = sh.paths.lock().unwrap().ac.clone();
-    match resolve_cached_model(sh, &ac, id, skin) {
+    match resolve_cached_model(sh, &ac, id, skin, force_3d) {
         Ok((payload, base_textures, skin_independent)) => {
             if want_bundle {
                 let packed = if skin_independent && !skin.is_empty() {
@@ -2465,7 +2473,14 @@ fn api_car_model3d(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Resp {
                 Resp { status: 200, ctype: "application/octet-stream", body: (*payload).clone() }
             }
         }
-        Err(e) => Resp::err(404, &format!("{e:#}")),
+        Err(e) => {
+            let msg = format!("{e:#}");
+            if msg.contains(crate::kn5::ENCRYPTED_3D_SENTINEL) {
+                Resp { status: 422, ctype: "text/plain; charset=utf-8", body: b"encrypted".to_vec() }
+            } else {
+                Resp::err(404, &msg)
+            }
+        }
     }
 }
 
@@ -2474,6 +2489,7 @@ fn api_car_skin_delta(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Res
     let id = query.get("id").map(|s| s.as_str()).unwrap_or("");
     let skin = query.get("skin").map(|s| s.as_str()).unwrap_or("");
     let prev = query.get("prev").map(|s| s.as_str()).unwrap_or("");
+    let force_3d = query.get("force3d").map(|s| s == "1").unwrap_or(false);
     if !safe_segment(id)
         || (!skin.is_empty() && !safe_segment(skin))
         || (!prev.is_empty() && !safe_segment(prev))
@@ -2486,7 +2502,7 @@ fn api_car_skin_delta(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Res
     {
         return Resp::err(409, "skin has ext_config overrides; reload full model");
     }
-    match resolve_cached_model(sh, &ac, id, skin) {
+    match resolve_cached_model(sh, &ac, id, skin, force_3d) {
         Ok((_, base_textures, true)) => {
             let delta = crate::kn5::skin_delta_textures(&ac, id, prev, skin, &base_textures);
             let packed = crate::kn5::pack_tex_bundle(&delta);
@@ -2505,7 +2521,7 @@ fn api_car_tex(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Resp {
         return Resp::err(400, "invalid texture request");
     }
     let ac = sh.paths.lock().unwrap().ac.clone();
-    let bytes = resolve_cached_model(sh, &ac, id, skin).ok().and_then(|(_, base, indep)| {
+    let bytes = resolve_cached_model(sh, &ac, id, skin, false).ok().and_then(|(_, base, indep)| {
         if indep && !skin.is_empty() {
             let ov = crate::kn5::skin_overrides_map(&ac, id, skin, &base);
             if let Some(b) = ov.get(&name) {
