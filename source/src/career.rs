@@ -164,6 +164,9 @@ pub struct GroupDef {
     /// The player's own driver names, keyed "rank:seat" (filled from career_custom.json).
     #[serde(default)]
     pub driver_names: BTreeMap<String, String>,
+    /// The player's own driver countries, keyed "rank:seat".
+    #[serde(default)]
+    pub driver_nations: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -242,6 +245,9 @@ pub struct Entry {
     /// Expected class finishing position for this team's seat.
     pub expected: u32,
     pub player: bool,
+    /// Country chosen by the player ("" = picked from the surname).
+    #[serde(default)]
+    pub nation: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -482,6 +488,7 @@ pub fn generate_roster(
                     ballast: (t * 20 / (g.teams.max(6) - 1)) as u32,
                     expected: ((t + 1) * g.entries) as u32,
                     player: is_player,
+                    nation: if is_player { String::new() } else { g.driver_nations.get(&format!("{t}:{e}")).cloned().unwrap_or_default() },
                 });
             }
         }
@@ -1860,7 +1867,7 @@ mod tests {
         // a single-team series sits at the centre
         let mut one = d.clone();
         one.series.iter_mut().find(|x| x.id == "formula1").unwrap().groups[0].teams = 1;
-        let e = Entry { name: "X Y".into(), team: "T".into(), group: "F1".into(), car: "c".into(), skin: "s".into(), rank: 0, ballast: 0, expected: 2, player: false };
+        let e = Entry { name: "X Y".into(), team: "T".into(), group: "F1".into(), car: "c".into(), skin: "s".into(), rank: 0, ballast: 0, expected: 2, player: false, nation: String::new() };
         let lvl = ai_level_for(&one, one.series.iter().find(|x| x.id == "formula1").unwrap(), &e);
         assert!((lvl as i32 - 94).abs() <= 4, "{lvl}");
     }

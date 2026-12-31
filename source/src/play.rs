@@ -158,7 +158,7 @@ pub fn plan_weekend(
                 model: e.car.clone(),
                 skin: e.skin.clone(),
                 name: e.name.clone(),
-                nationality: String::new(),
+                nationality: e.nation.clone(),
                 ballast: e.ballast,
                 restrictor: 0,
                 level: career::ai_level_for(data, series, e),

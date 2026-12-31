@@ -306,7 +306,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .ed-names{border:1px solid var(--line);background:rgba(6,6,6,.7);padding:4px 12px 12px;max-height:calc(100vh - 190px);overflow:auto}
 .ed-names .ed-grp{padding-left:0}
 .ed-names input{width:100%;box-sizing:border-box;margin-top:4px}
-.ed-names input[data-seat]{width:calc(100% - 14px);margin-left:14px}
+.ed-names input[data-seat],.ed-names select{width:calc(100% - 14px);margin-left:14px}
+.ed-names select{margin-top:2px;margin-bottom:6px}
 .ed-grp{padding:12px 16px 4px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
 .ed-s{display:flex;justify-content:space-between;width:100%;background:none;border:0;border-left:3px solid transparent;color:var(--text);padding:8px 16px;text-align:left}
 .ed-s:hover{background:rgba(255,255,255,.06)} .ed-s.on{border-left-color:#ffd23c;background:rgba(255,210,60,.12)} .ed-s i{font-style:normal} .ed-s em{font-style:normal;margin-left:6px;color:#ffd23c} .ed-s em.bad{color:var(--bad)}
@@ -1377,6 +1378,7 @@ const I18N = {
     kit_opt: "{kit} kit",
     names_h: "Teams & drivers · {name}",
     auto_name: "Automatic",
+    auto_flag: "Automatic flag",
     names_hint: "Top team first. Leave a box empty for the default name.",
     kit_car_note: "One car for the whole field on these rounds. Applies from the next one.",
     already_driven_tip: "already driven this season",
@@ -2073,6 +2075,7 @@ const I18N = {
     kit_opt: "Kit {kit}",
     names_h: "Equipes e pilotos · {name}",
     auto_name: "Automático",
+    auto_flag: "Bandeira automática",
     names_hint: "Melhor equipe primeiro. Deixe vazio para o nome padrão.",
     kit_car_note: "Um carro para todo o grid nessas etapas. Vale a partir da próxima.",
     already_driven_tip: "já disputada nesta temporada",
@@ -4731,8 +4734,9 @@ function kitCars(c) {
 }
 function namesPanel(sel) {
   const box = (c, rank, seat, own, ph, off) => `<input data-nm data-class="${esc(c.name)}" data-rank="${rank}" ${seat === null ? "" : `data-seat="${seat}"`} maxlength="40" value="${esc(own || "")}" placeholder="${esc(ph)}" ${off ? "disabled" : ""}>`;
+  const natBox = (c, rank, seat, own) => `<select data-nm data-nat data-class="${esc(c.name)}" data-rank="${rank}" data-seat="${seat}"><option value="">${esc(t("auto_flag"))}</option>${(editorData.nations || []).map((n) => `<option value="${esc(n)}" ${n === own ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
   return `<div class="ed-names">${sel.classes.map((c) => `<div class="ed-grp">${esc(t("names_h", { name: c.name }))}</div>` + c.field.map((tm, r) =>
-    `<div style="margin-bottom:10px">${box(c, r, null, tm.own, tm.now, false)}${tm.seats.map((s, i) => box(c, r, i, s.player ? "" : s.own, s.player ? s.now : s.now || t("auto_name"), s.player)).join("")}</div>`).join("")).join("")}
+    `<div style="margin-bottom:10px">${box(c, r, null, tm.own, tm.now, false)}${tm.seats.map((s, i) => box(c, r, i, s.player ? "" : s.own, s.player ? s.now : s.now || t("auto_name"), s.player) + (s.player ? "" : natBox(c, r, i, s.nation))).join("")}</div>`).join("")).join("")}
     <div class="sub">${esc(t("names_hint"))}</div></div>`;
 }
 document.addEventListener("change", async (e) => {
@@ -4740,7 +4744,7 @@ document.addEventListener("change", async (e) => {
   if (tab !== "editor" || !editorData || !r.dataset || r.dataset.nm === undefined) return;
   const top = $(".ed-names").scrollTop;
   try {
-    await post("/api/custom/names", { series: edSel, class: r.dataset.class, rank: +r.dataset.rank, seat: r.dataset.seat === undefined ? null : +r.dataset.seat, name: r.value });
+    await post("/api/custom/names", { series: edSel, class: r.dataset.class, rank: +r.dataset.rank, seat: r.dataset.seat === undefined ? null : +r.dataset.seat, ...(r.dataset.nat === undefined ? { name: r.value } : { nation: r.value }) });
     await edReload();
     $(".ed-names").scrollTop = top;
   } catch (x) { alert(x.message); }

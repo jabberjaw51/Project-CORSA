@@ -114,8 +114,8 @@ pub fn build_race_ini(template: &Ini, spec: &WeekendSpec) -> Ini {
                 ("BALLAST", ai.ballast.to_string()),
                 ("RESTRICTOR", "0".into()),
                 ("DRIVER_NAME", ai.name.clone()),
-                ("NATIONALITY", home_country(&ai.name).0.into()),
-                ("NATION_CODE", home_country(&ai.name).1.into()),
+                ("NATIONALITY", if ai.nationality.is_empty() { home_country(&ai.name).0.into() } else { ai.nationality.clone() }),
+                ("NATION_CODE", if ai.nationality.is_empty() { home_country(&ai.name).1.into() } else { crate::catalog::iso_nation_code(&ai.nationality) }),
                 ("AI_LEVEL", ai.level.to_string()),
                 ("AI_AGGRESSION", spec.ai_aggression.to_string()),
             ],
@@ -431,6 +431,12 @@ pub(crate) fn home_country(name: &str) -> (&'static str, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nation_list_has_spain_with_its_code() {
+        assert!(crate::catalog::nation_names().contains(&"Spain"));
+        assert_eq!(crate::catalog::iso_nation_code("Spain"), "ESP");
+    }
 
     #[test]
     fn speed_is_monotonic_and_clamped() {

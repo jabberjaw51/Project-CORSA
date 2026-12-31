@@ -30,6 +30,9 @@ pub struct SeriesCustom {
     /// Own driver names: class -> "rank:seat" -> name.
     #[serde(default)]
     pub driver_names: BTreeMap<String, BTreeMap<String, String>>,
+    /// Own driver countries: class -> "rank:seat" -> country.
+    #[serde(default)]
+    pub driver_nations: BTreeMap<String, BTreeMap<String, String>>,
     /// Makes this series' AI stronger (+) or weaker (-), in AI-level points.
     #[serde(default)]
     pub ai_adjust: i32,
@@ -97,6 +100,9 @@ pub fn apply(data: &mut CareerData, c: &Custom) {
             }
             if let Some(own) = sc.driver_names.get(&g.name) {
                 g.driver_names = own.clone();
+            }
+            if let Some(own) = sc.driver_nations.get(&g.name) {
+                g.driver_nations = own.clone();
             }
         }
         for (class, cars) in &sc.cars {

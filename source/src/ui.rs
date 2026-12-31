@@ -1085,7 +1085,7 @@ fn career_json(
                     json!({
                         "skill": skill,
                         "rounds": round_cells(name, *me),
-                        "country": if *me { player_country.clone() } else { crate::weekend::home_country(name).0.to_string() },
+                        "country": if *me { player_country.clone() } else { e.map(|e| e.nation.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| crate::weekend::home_country(name).0.to_string()) },
                         "pos": i + 1, "name": name, "points": pts, "me": me,
                         "team": e.map(|e| e.team.clone()).unwrap_or_default(),
                         "car": e.map(|e| car_name(&e.car)).unwrap_or_default(),
@@ -1547,7 +1547,7 @@ fn editor(sh: &Arc<Shared>) -> Result<Value> {
             })
         })
         .collect();
-    Ok(json!({ "series": series, "path_names": path_titles(), "custom_file": custom::path() }))
+    Ok(json!({ "series": series, "path_names": path_titles(), "custom_file": custom::path(), "nations": crate::catalog::nation_names() }))
 }
 
 fn api_custom_calendar(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
@@ -1617,6 +1617,7 @@ fn field_of(s: &career::SeriesDef, g: &career::GroupDef, save: Option<&career::S
                         "own": sc.and_then(|c| c.driver_names.get(&g.name)).and_then(|m| m.get(&format!("{r}:{i}"))),
                         "now": now.get(i).map(|e| e.name.clone()),
                         "player": now.get(i).map(|e| e.player).unwrap_or(false),
+                        "nation": sc.and_then(|c| c.driver_nations.get(&g.name)).and_then(|m| m.get(&format!("{r}:{i}"))),
                     })
                 })
                 .collect();
@@ -1646,6 +1647,30 @@ fn api_custom_names(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
 
     let mut c = custom::load();
     let sc = c.series.entry(sid.to_string()).or_default();
+    // a country choice is saved on its own, for one seat
+    if let Some(nation) = body["nation"].as_str() {
+        let i = seat.ok_or_else(|| anyhow!("missing seat"))?;
+        if !nation.is_empty() && !crate::catalog::nation_names().contains(&nation) {
+            bail!("unknown country '{nation}'");
+        }
+        let key = format!("{rank}:{i}");
+        let m = sc.driver_nations.entry(class.to_string()).or_default();
+        if nation.is_empty() {
+            m.remove(&key);
+        } else {
+            m.insert(key, nation.to_string());
+        }
+        if let Ok(mut save) = play::read_save(&paths.save) {
+            if save.series == sid {
+                if let Some(e) = save.season.roster.iter_mut().filter(|e| e.group == class && e.rank == rank).nth(i).filter(|e| !e.player) {
+                    e.nation = nation.to_string();
+                    play::write_save(&paths.save, &save)?;
+                }
+            }
+        }
+        custom::save(&c)?;
+        return Ok(json!({"ok": true}));
+    }
     match seat {
         None => {
             let m = sc.team_names.entry(class.to_string()).or_default();
