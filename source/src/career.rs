@@ -1184,6 +1184,7 @@ mod tests {
                 parent: None,
                 year: None,
                 author: String::new(),
+                url: String::new(),
                 country: String::new(),
                 bhp: Some(500.0),
                 weight_kg: Some(1400.0),

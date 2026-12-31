@@ -17,6 +17,7 @@ pub struct LayoutInfo {
     pub pitboxes: Option<u32>,
     pub width: String,
     pub description: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -26,6 +27,7 @@ pub struct TrackInfo {
     pub country: String,
     pub city: String,
     pub author: String,
+    pub url: String,
     pub year: Option<i32>,
     pub description: String,
     pub category: String,
@@ -175,11 +177,14 @@ pub struct CarInfo {
     pub name: String,
     pub brand: String,
     pub raw_brand: String,
+    #[serde(default)]
+    pub extra_brands: Vec<String>,
     pub class: String,
     pub raw_class: String,
     pub tags: Vec<String>,
     pub year: Option<i32>,
     pub author: String,
+    pub url: String,
     pub country: String,
     pub bhp: Option<f64>,
     pub weight_kg: Option<f64>,
@@ -188,6 +193,7 @@ pub struct CarInfo {
     pub skins: usize,
     pub badge_ok: bool,
     pub is_traffic: bool,
+    pub is_encrypted: bool,
     pub variant_of: Option<String>,
     pub created_ts: u64,
 }
@@ -198,6 +204,32 @@ fn read_json(path: &Path) -> Option<Value> {
 
 fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(|x| x.as_str()).unwrap_or("").trim().to_string()
+}
+
+/// Normalizes an AC `ui_track.json` / `ui_car.json` `"url"` field into a valid `http(s)://` URL, or `""` if blank/invalid.
+pub fn normalize_author_url(raw: &str) -> String {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 512 || s.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"') {
+        return String::new();
+    }
+    let low = s.to_ascii_lowercase();
+    if matches!(low.as_str(), "-" | "n/a" | "none" | "null" | "unknown" | "http://" | "https://") {
+        return String::new();
+    }
+    let full = if low.starts_with("https://") || low.starts_with("http://") {
+        s.to_string()
+    } else if low.starts_with("www.") || (s.contains('.') && !s.starts_with('.')) {
+        format!("https://{s}")
+    } else {
+        return String::new();
+    };
+    // Require a host with at least one dot after the scheme
+    let after = full.split("://").nth(1).unwrap_or("");
+    let host = after.split('/').next().unwrap_or("");
+    if host.len() < 4 || !host.contains('.') || host.starts_with('.') || host.ends_with('.') {
+        return String::new();
+    }
+    full
 }
 
 fn length_of(v: &Value) -> Option<f64> {
@@ -553,6 +585,7 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
                     pitboxes: pitboxes_of(&v),
                     width: text(&v, "width"),
                     description: text(&v, "description"),
+                    url: normalize_author_url(&text(&v, "url")),
                 });
                 meta = Some(v);
             }
@@ -566,6 +599,7 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
                     pitboxes: pitboxes_of(&v),
                     width: text(&v, "width"),
                     description: text(&v, "description"),
+                    url: normalize_author_url(&text(&v, "url")),
                 });
                 if meta.is_none() {
                     meta = Some(v);
@@ -576,12 +610,12 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
         if meta.is_none() {
             if layouts.is_empty() {
                 layouts = if has_root {
-                    vec![LayoutInfo { id: String::new(), name: id.clone(), length_m: None, pitboxes: None, width: String::new(), description: String::new() }]
+                    vec![LayoutInfo { id: String::new(), name: id.clone(), length_m: None, pitboxes: None, width: String::new(), description: String::new(), url: String::new() }]
                 } else {
                     Vec::new()
                 };
                 for sub in content::track_layouts(ac, &id).1 {
-                    layouts.push(LayoutInfo { id: sub.clone(), name: sub, length_m: None, pitboxes: None, width: String::new(), description: String::new() });
+                    layouts.push(LayoutInfo { id: sub.clone(), name: sub, length_m: None, pitboxes: None, width: String::new(), description: String::new(), url: String::new() });
                 }
             }
             if layouts.is_empty() {
@@ -611,12 +645,21 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
             .map(|d| d.as_secs())
             .unwrap_or(0);
         let is_new = created_ts > 0 && now_ts.saturating_sub(created_ts) <= new_period_secs;
+        let url = {
+            let u = normalize_author_url(&text(&meta, "url"));
+            if !u.is_empty() {
+                u
+            } else {
+                layouts.iter().find(|l| !l.url.is_empty()).map(|l| l.url.clone()).unwrap_or_default()
+            }
+        };
         out.push(TrackInfo {
             name: display_name,
             id,
             country,
             city,
             author: text(&meta, "author"),
+            url,
             year: year_of(&meta),
             description: text(&meta, "description"),
             category,
@@ -675,11 +718,13 @@ const KNOWN_BRANDS: &[(&str, &[&str])] = &[
     ("Gordon Murray", &["gordon murray", "gma"]),
     ("Haas", &["haas"]),
     ("Hennessey", &["hennessey"]),
+    ("HiPole Vento", &["hipole vento", "hipole"]),
     ("Holden", &["holden"]),
     ("Honda", &["honda"]),
     ("Hot Wheels", &["hot wheels", "hotwheels", "teku", "silencerz", "street breed", "wave rippers", "roadbeast", "racing drone", "metal maniacs", "dune ratz", "scorchers"]),
     ("Hyundai", &["hyundai"]),
     ("Infiniti", &["infiniti"]),
+    ("Isotta Fraschini", &["isotta fraschini", "isottisotta franchini", "isotta"]),
     ("Isuzu", &["isuzu"]),
     ("Italdesign", &["italdesign"]),
     ("Jaguar", &["jaguar"]),
@@ -696,6 +741,7 @@ const KNOWN_BRANDS: &[(&str, &[&str])] = &[
     ("Lexus", &["lexus"]),
     ("Ligier", &["ligier"]),
     ("Lincoln", &["lincoln"]),
+    ("Lister", &["lister"]),
     ("Lola", &["lola"]),
     ("Lotus", &["lotus"]),
     ("Lynk & Co", &["lynk & co", "lynk&co", "lynk"]),
@@ -734,6 +780,7 @@ const KNOWN_BRANDS: &[(&str, &[&str])] = &[
     ("Proton", &["proton"]),
     ("Radical", &["radical"]),
     ("RAM", &["ram"]),
+    ("Rebellion", &["rebellion"]),
     ("Red Bull", &["red bull", "redbull", "racing bulls", "alphatauri", "toro rosso"]),
     ("Renault", &["renault"]),
     ("Rimac", &["rimac"]),
@@ -778,14 +825,15 @@ const MODEL_BRAND_HINTS: &[(&str, &str)] = &[
     ("adonis", "Aston Martin"), ("arthur merlin", "Aston Martin"), ("vantage", "Aston Martin"), ("dbr9", "Aston Martin"), ("valkyrie", "Aston Martin"),
     ("furiano", "Ferrari"), ("ferrenzo", "Ferrari"), ("ferruccio", "Ferrari"), ("330 p2", "Ferrari"), ("330p2", "Ferrari"), ("248 f1", "Ferrari"), ("f2004", "Ferrari"), ("sf70", "Ferrari"), ("sf15", "Ferrari"), ("laferrari", "Ferrari"), ("458", "Ferrari"), ("488", "Ferrari"), ("296 gt3", "Ferrari"), ("f40", "Ferrari"), ("f50", "Ferrari"), ("enzo", "Ferrari"), ("testarossa", "Ferrari"),
     ("lanzo", "Lamborghini"), ("huracan", "Lamborghini"), ("gallardo", "Lamborghini"), ("aventador", "Lamborghini"), ("diablo", "Lamborghini"), ("murcielago", "Lamborghini"), ("countach", "Lamborghini"), ("revuelto", "Lamborghini"),
-    ("macca", "McLaren"), ("720s", "McLaren"), ("650s", "McLaren"), ("mp4-", "McLaren"), ("senna", "McLaren"), ("f1 gtr", "McLaren"),
-    ("mercer", "Mercedes-Benz"), ("amg gt", "Mercedes-Benz"), ("sls amg", "Mercedes-Benz"), ("190e", "Mercedes-Benz"), ("clk gtr", "Mercedes-Benz"),
+    ("macca", "McLaren"), ("mclenna", "McLaren"), ("720s", "McLaren"), ("650s", "McLaren"), ("mp4-", "McLaren"), ("senna", "McLaren"), ("f1 gtr", "McLaren"),
+    ("mercer", "Mercedes-Benz"), ("maures", "Mercedes-Benz"), ("amg gt", "Mercedes-Benz"), ("sls amg", "Mercedes-Benz"), ("190e", "Mercedes-Benz"), ("clk gtr", "Mercedes-Benz"),
     ("lux v8", "Lexus"), ("lfa", "Lexus"), ("rc f", "Lexus"), ("is300", "Lexus"),
-    ("callahan", "Cadillac"), ("v-series.r", "Cadillac"), ("cts-v", "Cadillac"),
-    ("cortex", "Ford"), ("fortix", "Ford"), ("mustang", "Ford"), ("gt40", "Ford"), ("escort", "Ford"), ("sierra", "Ford"), ("focus", "Ford"), ("fiesta", "Ford"), ("mondeo", "Ford"),
-    ("hyperion", "Chevrolet"), ("corvette", "Chevrolet"), ("camaro", "Chevrolet"), ("chevelle", "Chevrolet"), ("impala", "Chevrolet"), ("opala", "Chevrolet"), ("caravan", "Chevrolet"), ("chevette", "Chevrolet"), ("montana", "Chevrolet"), ("cruze", "Chevrolet"), ("tracker", "Chevrolet"), ("celta", "Chevrolet"), ("kadett", "Chevrolet"), ("monza", "Chevrolet"), ("silverado", "Chevrolet"),
-    ("silvia", "Nissan"), ("180sx", "Nissan"), ("200sx", "Nissan"), ("240sx", "Nissan"), ("s13", "Nissan"), ("s14", "Nissan"), ("s15", "Nissan"), ("skyline", "Nissan"), ("gt-r", "Nissan"), ("r32", "Nissan"), ("r33", "Nissan"), ("r34", "Nissan"), ("r35", "Nissan"), ("350z", "Nissan"), ("370z", "Nissan"), ("laurel", "Nissan"), ("cefiro", "Nissan"), ("gojira", "Nissan"),
-    ("supra", "Toyota"), ("chaser", "Toyota"), ("jzx90", "Toyota"), ("jzx100", "Toyota"), ("jzx110", "Toyota"), ("ae86", "Toyota"), ("corolla", "Toyota"), ("gt86", "Toyota"), ("gr86", "Toyota"), ("mr2", "Toyota"), ("altezza", "Toyota"), ("celica", "Toyota"), ("camry", "Toyota"), ("yaris", "Toyota"), ("hilux", "Toyota"), ("ts040", "Toyota"), ("ts050", "Toyota"), ("gr010", "Toyota"),
+    ("callahan", "Cadillac"), ("cadenza", "Cadillac"), ("v-series.r", "Cadillac"), ("cts-v", "Cadillac"),
+    ("hyperion", "Ford"), ("fortix", "Ford"), ("mustang", "Ford"), ("gt40", "Ford"), ("escort", "Ford"), ("sierra", "Ford"), ("focus", "Ford"), ("fiesta", "Ford"), ("mondeo", "Ford"),
+    ("cortex", "Chevrolet"), ("chevrette", "Chevrolet"), ("cherette", "Chevrolet"), ("corvette", "Chevrolet"), ("camaro", "Chevrolet"), ("chevelle", "Chevrolet"), ("impala", "Chevrolet"), ("opala", "Chevrolet"), ("caravan", "Chevrolet"), ("chevette", "Chevrolet"), ("montana", "Chevrolet"), ("cruze", "Chevrolet"), ("tracker", "Chevrolet"), ("celta", "Chevrolet"), ("kadett", "Chevrolet"), ("monza", "Chevrolet"), ("silverado", "Chevrolet"),
+    ("nisumo", "Nissan"), ("silvia", "Nissan"), ("180sx", "Nissan"), ("200sx", "Nissan"), ("240sx", "Nissan"), ("s13", "Nissan"), ("s14", "Nissan"), ("s15", "Nissan"), ("skyline", "Nissan"), ("gt-r", "Nissan"), ("r32", "Nissan"), ("r33", "Nissan"), ("r34", "Nissan"), ("r35", "Nissan"), ("350z", "Nissan"), ("370z", "Nissan"), ("laurel", "Nissan"), ("cefiro", "Nissan"), ("gojira", "Nissan"),
+    ("toyama", "Toyota"), ("moyoda", "Toyota"), ("supra", "Toyota"), ("chaser", "Toyota"), ("jzx90", "Toyota"), ("jzx100", "Toyota"), ("jzx110", "Toyota"), ("ae86", "Toyota"), ("corolla", "Toyota"), ("gt86", "Toyota"), ("gr86", "Toyota"), ("mr2", "Toyota"), ("altezza", "Toyota"), ("celica", "Toyota"), ("camry", "Toyota"), ("yaris", "Toyota"), ("hilux", "Toyota"), ("ts040", "Toyota"), ("ts050", "Toyota"), ("gr010", "Toyota"),
+    ("akuro", "Acura"), ("arden", "Acura"),
     ("rx-7", "Mazda"), ("rx7", "Mazda"), ("rx-8", "Mazda"), ("rx8", "Mazda"), ("mx-5", "Mazda"), ("mx5", "Mazda"), ("miata", "Mazda"), ("787b", "Mazda"),
     ("civic", "Honda"), ("s2000", "Honda"), ("nsx", "Honda"), ("integra", "Honda"), ("accord", "Honda"), ("prelude", "Honda"), ("crx", "Honda"),
     ("impreza", "Subaru"), ("wrx", "Subaru"), ("brz", "Subaru"),
@@ -797,8 +845,11 @@ const MODEL_BRAND_HINTS: &[(&str, &str)] = &[
     ("renoir", "Renault"), ("clio", "Renault"), ("megane", "Renault"), ("mégane", "Renault"), ("sandero", "Renault"),
     ("pageau", "Peugeot"), ("206", "Peugeot"), ("207", "Peugeot"), ("208", "Peugeot"), ("306", "Peugeot"), ("406", "Peugeot"), ("905", "Peugeot"), ("908", "Peugeot"),
     ("vorax", "Vauxhall"), ("vectra", "Vauxhall"), ("cavalier", "Vauxhall"),
+    ("vokker", "Volvo"),
     ("commodore", "Holden"), ("monaro", "Holden"),
-    ("giulietta", "Alfa Romeo"), ("giulia", "Alfa Romeo"), ("155", "Alfa Romeo"), ("4c", "Alfa Romeo"), ("8c", "Alfa Romeo"),
+    ("alfio romani", "Alfa Romeo"), ("alfio", "Alfa Romeo"), ("giulietta", "Alfa Romeo"), ("giulia", "Alfa Romeo"), ("155", "Alfa Romeo"), ("4c", "Alfa Romeo"), ("8c", "Alfa Romeo"),
+    ("isola santini", "Isotta Fraschini"),
+    ("revenga", "Rebellion"),
     ("stratos", "Lancia"), ("delta", "Lancia"), ("037", "Lancia"),
     ("elantra", "Hyundai"), ("i20", "Hyundai"), ("i30", "Hyundai"), ("veloster", "Hyundai"), ("hb20", "Hyundai"),
     ("corsa", "Opel"), ("astra", "Opel"), ("calibra", "Opel"), ("kadett", "Opel"),
@@ -849,7 +900,7 @@ fn match_known_brand_exact(raw: &str) -> Option<&'static str> {
     None
 }
 
-fn detect_brand_in_text(text: &str) -> Option<&'static str> {
+fn detect_brand_in_text(text: &str, allow_model_hints: bool) -> Option<&'static str> {
     let lower = text.to_lowercase().replace('_', " ").replace('-', " ");
     // Check explicit manufacturer names first (preferring longer aliases like "alfa romeo" before "mg").
     let mut best: Option<(usize, &'static str)> = None;
@@ -871,11 +922,13 @@ fn detect_brand_in_text(text: &str) -> Option<&'static str> {
     if let Some((_, b)) = best {
         return Some(b);
     }
-    // Check known model / mod-codename hints.
-    for (hint, canon) in MODEL_BRAND_HINTS {
-        let norm_h = hint.replace('_', " ").replace('-', " ");
-        if has_word(&lower, &norm_h) {
-            return Some(canon);
+    if allow_model_hints {
+        // Check known model / mod-codename hints only when raw_brand is a modder/pack or empty.
+        for (hint, canon) in MODEL_BRAND_HINTS {
+            let norm_h = hint.replace('_', " ").replace('-', " ");
+            if has_word(&lower, &norm_h) {
+                return Some(canon);
+            }
         }
     }
     None
@@ -889,7 +942,8 @@ fn is_placeholder_or_modder_brand(raw: &str) -> bool {
     const NOISE: &[&str] = &[
         "none", "n/a", "na", "unknown", "-", "other", "misc", "custom",
         "traffic", "tráfego", "trafego",
-        "race sim studio", "rss", "vrc", "urd", "mnba", "getturbo", "nstyle", "gravygarage",
+        "race sim studio", "rss", "vrc", "f1 vrc", "urd", "united racing design", "unitedracingdesign",
+        "mnba", "getturbo", "nstyle", "gravygarage", "t5",
         "wdts", "wdt", "vdc", "bcrcmods", "bcrc", "bsr", "asr", "gtc60", "wsc60", "drm",
         "btcc", "endurancegt", "fast and furious", "delinquent street shootout", "tandobuddies",
         "nohesi", "srp", "acf", "actk", "acfl", "ex-mods", "exmods", "sim dream", "simdream",
@@ -923,6 +977,90 @@ fn title_case_brand(s: &str) -> String {
     trimmed.to_string()
 }
 
+/// Fictional codenames used exclusively by Race Sim Studio (RSS), VRC Modding Team, and United Racing Design (URD).
+/// Scoped to those studios so common words ("tornado", "shadow", "mare", "aura", "aero", "dagger", "venom", etc.)
+/// never misclassify unrelated cars (e.g. Berta Tornado SP, Shadow's Garage Camaro).
+const STUDIO_CODENAME_BRANDS: &[(&str, &str)] = &[
+    ("ferruccio", "Ferrari"), ("furiano", "Ferrari"), ("ferrenzo", "Ferrari"),
+    ("protech", "Porsche"), ("darche", "Porsche"),
+    ("bayer", "BMW"), ("bayro", "BMW"), ("beamer", "BMW"), ("bevor", "BMW"),
+    ("mercer", "Mercedes-Benz"), ("maures", "Mercedes-Benz"),
+    ("auriel", "Audi"), ("aura", "Audi"), ("aero", "Audi"),
+    ("lanzo", "Lamborghini"),
+    ("macca", "McLaren"), ("mclenna", "McLaren"),
+    ("adonis", "Aston Martin"), ("arthur merlin", "Aston Martin"), ("urd egt am", "Aston Martin"),
+    ("callahan", "Cadillac"), ("cadenza", "Cadillac"),
+    ("cortex", "Chevrolet"), ("chevrette", "Chevrolet"), ("cherette", "Chevrolet"), ("michigan", "Chevrolet"),
+    ("hyperion", "Ford"), ("fortix", "Ford"), ("mare", "Ford"), ("detroit", "Ford"),
+    ("vortex", "Dodge"), ("dagger", "Dodge"), ("venom", "Dodge"), ("vider", "Dodge"),
+    ("tornado", "Lister"),
+    ("shadow", "Saleen"),
+    ("nisumo", "Nissan"), ("gojira", "Nissan"), ("shiro", "Nissan"),
+    ("toyama", "Toyota"), ("moyoda", "Toyota"),
+    ("arden", "Acura"), ("akuro", "Acura"),
+    ("lux v8", "Lexus"), ("lux", "Lexus"),
+    ("alfio romani", "Alfa Romeo"), ("alfio", "Alfa Romeo"),
+    ("pageau", "Peugeot"),
+    ("renoir", "Renault"),
+    ("vorax", "Vauxhall"),
+    ("vokker", "Volvo"),
+    ("isola", "Isotta Fraschini"),
+    ("revenga", "Rebellion"), ("revolution", "Rebellion"),
+    ("loire07", "Oreca"), ("loire", "Oreca"),
+    ("px320", "Ligier"),
+];
+
+/// Identifies if a car is a Race Sim Studio (RSS), VRC, or United Racing Design (URD) mod
+/// so it can be linked to its real manufacturer while ALSO remaining browsable under its studio brand.
+pub fn detect_studio_brand(raw_brand: &str, car_id: &str, author: &str) -> Option<&'static str> {
+    let rb = raw_brand.trim().to_lowercase();
+    let id = car_id.trim().to_lowercase();
+    let au = author.trim().to_lowercase();
+
+    if au.contains("race sim studio")
+        || rb == "race sim studio"
+        || rb == "rss"
+        || id.starts_with("rss_")
+    {
+        return Some("Race Sim Studio");
+    }
+    if au.contains("vrc")
+        || au.contains("virtual racing cars")
+        || rb == "vrc"
+        || rb.starts_with("f1 vrc")
+        || id.starts_with("vrc_")
+    {
+        return Some("VRC");
+    }
+    if au.contains("united racing design")
+        || au.contains("unitedracingdesign")
+        || rb == "united racing design"
+        || rb == "unitedracingdesign"
+        || id.starts_with("urd_")
+    {
+        return Some("URD");
+    }
+    None
+}
+
+/// Resolves the real vehicle manufacturer for an RSS/VRC/URD car from explicit names or fictional codenames.
+pub fn resolve_studio_real_brand(raw_brand: &str, car_id: &str, car_name: &str, tags: &[String]) -> Option<&'static str> {
+    if let Some(canon) = match_known_brand_exact(raw_brand) {
+        return Some(canon);
+    }
+    let combined = format!("{raw_brand} {car_name} {car_id} {}", tags.join(" "));
+    if let Some(canon) = detect_brand_in_text(&combined, false) {
+        return Some(canon);
+    }
+    let lower = combined.to_lowercase().replace('_', " ").replace('-', " ");
+    for (code, canon) in STUDIO_CODENAME_BRANDS {
+        if has_word(&lower, code) {
+            return Some(canon);
+        }
+    }
+    detect_brand_in_text(&combined, true)
+}
+
 /// Unifies duplicate brand spellings ("OPEL"/"Opel", "Nissan"/"nissan", "VW"/"Volkswagen",
 /// "Oreca Technology"/"Oreca") and resolves modder/pack brand names (NStyle, Race Sim Studio,
 /// MNBA, GetTurbo, VRC, BSR, WDTS, F1 2006, etc.) to the real vehicle manufacturer when identifiable.
@@ -934,13 +1072,15 @@ pub fn normalize_brand(raw_brand: &str, car_id: &str, car_name: &str, tags: &[St
     // Check if raw_brand itself contains a known brand (e.g. "BSR GT3" won't, "Alfa Romeo Racing" will).
     let looks_noisy = is_placeholder_or_modder_brand(trimmed);
     if !looks_noisy {
-        if let Some(canon) = detect_brand_in_text(trimmed) {
+        if let Some(canon) = detect_brand_in_text(trimmed, false) {
             return canon.to_string();
         }
     }
     // Try extracting the real manufacturer from the car's name, folder id, and tags.
+    // Only apply loose model-name hints (like "uno" -> Fiat) when raw_brand is empty or a modder/pack,
+    // so genuine/custom brands like "HiPole Vento" ("Vento Uno") are never hijacked.
     let combined = format!("{car_name} {car_id} {}", tags.join(" "));
-    if let Some(canon) = detect_brand_in_text(&combined) {
+    if let Some(canon) = detect_brand_in_text(&combined, looks_noisy) {
         return canon.to_string();
     }
     if trimmed.eq_ignore_ascii_case("traffic") || trimmed.eq_ignore_ascii_case("tráfego") {
@@ -1068,7 +1208,7 @@ pub fn is_traffic_car(id: &str, name: &str, raw_brand: &str, raw_class: &str, ta
 pub fn brand_country(brand: &str) -> Option<&'static str> {
     match brand.trim().to_lowercase().as_str() {
         "abarth" | "alfa romeo" | "autobianchi" | "cizeta" | "dallara" | "de tomaso" | "ferrari" | "fiat"
-        | "italdesign" | "lamborghini" | "lancia" | "maserati" | "pagani" | "pininfarina"
+        | "isotta fraschini" | "italdesign" | "lamborghini" | "lancia" | "maserati" | "pagani" | "pininfarina"
         | "tatuus" | "ducati" | "aprilia" | "mv agusta" | "osella" | "bizzarrini" | "mazzanti" => Some("Italy"),
         "alpina" | "audi" | "bmw" | "gumpert" | "mercedes-benz" | "opel" | "porsche" | "ruf"
         | "smart" | "volkswagen" | "wiesmann" | "apollo" | "man" | "borgward" | "nsu" | "trabant" => Some("Germany"),
@@ -1098,10 +1238,10 @@ pub fn brand_country(brand: &str) -> Option<&'static str> {
         "gurgel" | "puma" | "troller" | "miura" | "santa matilde" | "agrale" | "lobini" | "metal moro" | "formula truck" => Some("Brazil"),
         "berta" | "crespi" | "torino" | "pronello" | "bucci" | "anasagasti" => Some("Argentina"),
         "lada" | "moskvich" | "gaz" | "uaz" | "kamaz" | "marussia" | "zaz" => Some("Russia"),
-        "byd" | "geely" | "mg motor" | "nio" | "xiaomi" | "lynk & co" | "hongqi" | "chery" | "gwm" => Some("China"),
+        "byd" | "geely" | "mg motor" | "nio" | "xiaomi" | "lynk & co" | "hongqi" | "chery" | "gwm" | "hipole vento" | "hipole" => Some("China"),
         "dacia" => Some("Romania"),
         "zenvo" => Some("Denmark"),
-        "sauber" => Some("Switzerland"),
+        "sauber" | "rebellion" => Some("Switzerland"),
         "proton" => Some("Malaysia"),
         "tata" | "mahindra" => Some("India"),
         "vuht" | "vuhl" | "mastretta" => Some("Mexico"),
@@ -1119,26 +1259,45 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
             let skins = content::skins(ac, &c.id);
             let raw_brand = c.brand.trim().to_string();
             let raw_class = c.class.clone().unwrap_or_default().trim().to_string();
+            let studio = detect_studio_brand(&raw_brand, &c.id, &c.author);
             let brand = cfg
                 .brand_overrides
                 .get(&c.id)
                 .cloned()
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| normalize_brand(&raw_brand, &c.id, &c.name, &c.tags));
+                .unwrap_or_else(|| {
+                    if let Some(st) = studio {
+                        if let Some(real) = resolve_studio_real_brand(&raw_brand, &c.id, &c.name, &c.tags) {
+                            real.to_string()
+                        } else {
+                            st.to_string()
+                        }
+                    } else {
+                        normalize_brand(&raw_brand, &c.id, &c.name, &c.tags)
+                    }
+                });
+            let extra_brands = match studio {
+                Some(st) if !brand.eq_ignore_ascii_case(st) => vec![st.to_string()],
+                _ => Vec::new(),
+            };
             let class = normalize_class(&raw_class, &brand, &c.id, &c.name, &c.tags, c.bhp);
             let is_traffic = is_traffic_car(&c.id, &c.name, &raw_brand, &raw_class, &c.tags);
             let car_dir = ac.join("content/cars").join(&c.id);
             let badge_ok = car_dir.join("ui/badge.png").is_file();
+            let is_encrypted = crate::kn5::is_car_dir_encrypted(&car_dir);
             let created_ts = fs::metadata(&car_dir)
                 .ok()
                 .and_then(|m| m.created().ok().or_else(|| m.modified().ok()))
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            let country = canonical_real_country(&c.country)
-                .or_else(|| brand_country(&brand))
-                .unwrap_or("N/A")
-                .to_string();
+            let country = if studio.is_some() && !extra_brands.is_empty() {
+                brand_country(&brand).or_else(|| canonical_real_country(&c.country))
+            } else {
+                canonical_real_country(&c.country).or_else(|| brand_country(&brand))
+            }
+            .unwrap_or("N/A")
+            .to_string();
             CarInfo {
                 class,
                 raw_class,
@@ -1146,15 +1305,18 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
                 skins: skins.len(),
                 badge_ok,
                 is_traffic,
+                is_encrypted,
                 variant_of: c.parent.clone(),
                 created_ts,
                 id: c.id,
                 name: c.name,
                 brand,
                 raw_brand,
+                extra_brands,
                 tags: c.tags,
                 year: c.year,
                 author: c.author,
+                url: normalize_author_url(&c.url),
                 country,
                 bhp: c.bhp,
                 weight_kg: c.weight_kg,
@@ -1957,19 +2119,286 @@ pub fn save_cm_race_grid(name: &str, body: &Value) -> Result<(), String> {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct CustomModeOption {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CustomModeSetting {
+    pub section: String,
+    pub key: String,
+    pub label: String,
+    pub tooltip: String,
+    /// "bool" | "select" | "range" | "file" | "text"
+    pub kind: String,
+    pub default_val: String,
+    pub value: String,
+    pub options: Vec<CustomModeOption>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+    pub suffix: String,
+    pub not_with: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct CustomModeInfo {
     pub id: String,
     pub name: String,
     pub author: String,
     pub description: String,
+    pub long_description: String,
     pub base_mode: String,
     pub start_type: String,
     pub ai_limit: Option<usize>,
+    pub fixed_ai_level: Option<u32>,
+    pub fixed_penalties: Option<bool>,
+    pub opponent_noun: String,
     pub force_extended_physics: bool,
+    pub settings: Vec<CustomModeSetting>,
 }
 
-/// Scans CSP Lua New Modes in `<ac>/extension/lua/new-modes/*/manifest.ini`.
-pub fn scan_custom_modes(ac: &Path) -> Vec<CustomModeInfo> {
+/// Returns `<docs>/cfg/extension/state/lua/new_modes/<id>__settings.ini` where CSP & CM store per-mode overrides.
+pub fn custom_mode_settings_path(docs: &Path, mode_id: &str) -> std::path::PathBuf {
+    docs.join("cfg")
+        .join("extension")
+        .join("state")
+        .join("lua")
+        .join("new_modes")
+        .join(format!("{mode_id}__settings.ini"))
+}
+
+fn split_label_tooltip(raw: &str) -> (String, String) {
+    let s = raw.trim();
+    if let Some(open) = s.find('(') {
+        if s.ends_with(')') && open > 0 {
+            let lbl = s[..open].trim().to_string();
+            let tip = s[open + 1..s.len() - 1].trim().to_string();
+            if !lbl.is_empty() {
+                return (lbl, tip);
+            }
+        }
+    }
+    (s.to_string(), String::new())
+}
+
+fn parse_num_with_suffix(raw: &str) -> Option<(f64, String)> {
+    let s = raw.trim();
+    let mut end = 0usize;
+    for (idx, ch) in s.char_indices() {
+        if ch.is_ascii_digit() || ch == '.' || (idx == 0 && (ch == '-' || ch == '+')) {
+            end = idx + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if end == 0 {
+        return None;
+    }
+    let val = s[..end].parse::<f64>().ok()?;
+    let suffix = s[end..].trim().to_string();
+    Some((val, suffix))
+}
+
+fn list_local_file_options(spec: &str, docs: &Path) -> Vec<CustomModeOption> {
+    let mut out = Vec::new();
+    let rel = if let Some(idx) = spec.to_ascii_lowercase().find("relative to") {
+        spec[idx + "relative to".len()..]
+            .trim()
+            .trim_matches('"')
+            .trim_matches('\'')
+            .trim()
+    } else {
+        return out;
+    };
+    let lower = rel.to_ascii_lowercase();
+    let target_dir = if let Some(rest) = lower.strip_prefix("%documents%\\assetto corsa\\") {
+        docs.join(&rel[rel.len() - rest.len()..])
+    } else if let Some(rest) = lower.strip_prefix("%documents%/assetto corsa/") {
+        docs.join(&rel[rel.len() - rest.len()..])
+    } else {
+        return out;
+    };
+    let Ok(rd) = fs::read_dir(&target_dir) else { return out };
+    let mut files: Vec<String> = rd
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.to_ascii_lowercase().ends_with(".ini"))
+        .collect();
+    files.sort_by(|a, b| cm_cmp(a, b));
+    for f in files {
+        let label = f.strip_suffix(".ini").or_else(|| f.strip_suffix(".INI")).unwrap_or(&f).to_string();
+        out.push(CustomModeOption { value: f, label });
+    }
+    out
+}
+
+/// Parses a CSP `extension/lua/new-modes/<id>/settings.ini` file into interactive UI controls
+/// and overlays any saved user values from `<docs>/cfg/extension/state/lua/new_modes/<id>__settings.ini`.
+pub fn parse_custom_mode_settings(
+    raw: &str,
+    user_overrides: Option<&crate::ini::Ini>,
+    docs: &Path,
+) -> Vec<CustomModeSetting> {
+    let mut out = Vec::new();
+    let mut section = "SETTINGS".to_string();
+
+    for line_raw in raw.lines() {
+        let line = line_raw.trim();
+        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            let sec = line[1..line.len() - 1].trim();
+            if !sec.is_empty() {
+                section = sec.to_string();
+            }
+            continue;
+        }
+        let Some((lhs, rhs_all)) = line.split_once('=') else { continue };
+        let key = lhs.trim();
+        if key.is_empty() {
+            continue;
+        }
+        // CSP hides any setting that has no `; Label ; Spec` comment metadata.
+        let Some((val_part, comment_part)) = rhs_all.split_once(';') else { continue };
+        let default_val = val_part.trim().to_string();
+        let parts: Vec<&str> = comment_part.split(';').map(str::trim).filter(|s| !s.is_empty()).collect();
+        if parts.is_empty() {
+            continue;
+        }
+        let (label, tooltip) = split_label_tooltip(parts[0]);
+        if label.is_empty() {
+            continue;
+        }
+        let rest_specs = &parts[1..];
+        let joined_lower = rest_specs.join("; ").to_ascii_lowercase();
+        if rest_specs.iter().any(|p| p.eq_ignore_ascii_case("hidden")) {
+            continue;
+        }
+
+        let mut not_with: Option<String> = None;
+        for sp in rest_specs {
+            let low = sp.to_ascii_lowercase();
+            if let Some(idx) = low.find("not available with ") {
+                let target = sp[idx + "not available with ".len()..].trim();
+                if !target.is_empty() {
+                    not_with = Some(target.to_string());
+                }
+            }
+        }
+
+        let spec0 = rest_specs.first().copied().unwrap_or("");
+        let spec0_low = spec0.to_ascii_lowercase();
+
+        let mut kind = "text".to_string();
+        let mut options = Vec::new();
+        let mut min: Option<f64> = None;
+        let mut max: Option<f64> = None;
+        let mut step: Option<f64> = None;
+        let mut suffix = String::new();
+
+        if spec0_low == "1 or 0" || spec0_low == "0 or 1" || spec0_low == "true or false" || spec0_low == "false or true" {
+            kind = "bool".to_string();
+        } else if spec0_low.starts_with("from ") && spec0_low.contains(" to ") {
+            kind = "range".to_string();
+            let after_from = &spec0[5..];
+            if let Some(to_idx) = after_from.to_ascii_lowercase().find(" to ") {
+                let min_s = after_from[..to_idx].trim();
+                let after_to = after_from[to_idx + 4..].trim();
+                let comma_parts: Vec<&str> = after_to.split(',').map(str::trim).collect();
+                let max_s = comma_parts.first().copied().unwrap_or("");
+                if let Some((mn, sfx1)) = parse_num_with_suffix(min_s) {
+                    min = Some(mn);
+                    if !sfx1.is_empty() {
+                        suffix = sfx1;
+                    }
+                }
+                if let Some((mx, sfx2)) = parse_num_with_suffix(max_s) {
+                    max = Some(mx);
+                    if suffix.is_empty() && !sfx2.is_empty() {
+                        suffix = sfx2;
+                    }
+                }
+                for extra in comma_parts.iter().skip(1) {
+                    let el = extra.to_ascii_lowercase();
+                    if let Some(rest) = el.strip_prefix("round to ") {
+                        if let Some((st, _)) = parse_num_with_suffix(rest) {
+                            if st > 0.0 {
+                                step = Some(st);
+                            }
+                        }
+                    }
+                }
+                if step.is_none() {
+                    if let (Some(mn), Some(mx)) = (min, max) {
+                        let span = (mx - mn).abs();
+                        step = Some(if span <= 3.0 {
+                            0.05
+                        } else if span <= 20.0 {
+                            0.1
+                        } else {
+                            1.0
+                        });
+                    }
+                }
+                if suffix.is_empty() && joined_lower.contains("perc.") && !spec0_low.contains('x') {
+                    // Only append % if the author didn't already put a multiplier suffix like "0.2x"
+                    let is_frac = max.map(|m| m <= 10.0).unwrap_or(false) && min.map(|m| m < 1.0).unwrap_or(false);
+                    if !is_frac {
+                        suffix = "%".to_string();
+                    }
+                }
+            }
+        } else if spec0_low.contains(" for ") {
+            kind = "select".to_string();
+            for item in spec0.split(',') {
+                let it = item.trim();
+                if let Some(idx) = it.to_ascii_lowercase().find(" for ") {
+                    let v = it[..idx].trim().to_string();
+                    let l = it[idx + 5..].trim().to_string();
+                    if !v.is_empty() && !l.is_empty() {
+                        options.push(CustomModeOption { value: v, label: l });
+                    }
+                }
+            }
+            if options.is_empty() {
+                kind = "text".to_string();
+            }
+        } else if spec0_low.starts_with("local file") {
+            kind = "file".to_string();
+            options = list_local_file_options(spec0, docs);
+        }
+
+        let value = user_overrides
+            .and_then(|u| u.get(&section, key))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|| default_val.clone());
+
+        out.push(CustomModeSetting {
+            section: section.clone(),
+            key: key.to_string(),
+            label,
+            tooltip,
+            kind,
+            default_val,
+            value,
+            options,
+            min,
+            max,
+            step,
+            suffix,
+            not_with,
+        });
+    }
+    out
+}
+
+/// Scans CSP Lua New Modes in `<ac>/extension/lua/new-modes/*/manifest.ini` and loads their
+/// `description.txt`, `settings.ini`, and user overrides from `<docs>/cfg/extension/state/lua/new_modes/`.
+pub fn scan_custom_modes(ac: &Path, docs: &Path) -> Vec<CustomModeInfo> {
     let dir = ac.join("extension").join("lua").join("new-modes");
     let Ok(rd) = fs::read_dir(&dir) else { return Vec::new() };
     let mut out = Vec::new();
@@ -1988,6 +2417,11 @@ pub fn scan_custom_modes(ac: &Path) -> Vec<CustomModeInfo> {
         let name = ini.get("ABOUT", "NAME").map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(&id).to_string();
         let author = ini.get("ABOUT", "AUTHOR").map(|s| s.trim().to_string()).unwrap_or_default();
         let description = ini.get("ABOUT", "DESCRIPTION").map(|s| s.trim().to_string()).unwrap_or_default();
+        let long_description = fs::read_to_string(p.join("description.txt"))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| description.clone());
         let base_mode = ini
             .get("RULES", "BASE_MODE")
             .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_uppercase())
@@ -2001,19 +2435,47 @@ pub fn scan_custom_modes(ac: &Path) -> Vec<CustomModeInfo> {
         let ai_limit = ini
             .get("RULES", "AI_LIMIT")
             .and_then(|s| s.split(';').next().unwrap_or("").trim().parse::<usize>().ok());
+        let fixed_ai_level = ini
+            .get("RULES", "AI_LEVEL")
+            .and_then(|s| s.split(';').next().unwrap_or("").trim().parse::<u32>().ok());
+        let fixed_penalties = ini
+            .get("RULES", "PENALTIES")
+            .and_then(|s| match s.split(';').next().unwrap_or("").trim() {
+                "0" => Some(false),
+                "1" => Some(true),
+                _ => None,
+            });
+        let opponent_noun = ini
+            .get("DISPLAY", "OPPONENT_NOUN")
+            .map(|s| s.split(';').next().unwrap_or("").trim().to_string())
+            .unwrap_or_default();
         let force_extended_physics = ini
             .get("TWEAKS", "FORCE_EXTENDED_PHYSICS")
             .map(|s| s.split(';').next().unwrap_or("").trim() == "1")
             .unwrap_or(false);
+
+        let user_ini = fs::read_to_string(custom_mode_settings_path(docs, &id))
+            .ok()
+            .map(|t| crate::ini::Ini::parse(&t));
+        let settings = fs::read_to_string(p.join("settings.ini"))
+            .ok()
+            .map(|t| parse_custom_mode_settings(&t, user_ini.as_ref(), docs))
+            .unwrap_or_default();
+
         out.push(CustomModeInfo {
             id,
             name,
             author,
             description,
+            long_description,
             base_mode,
             start_type,
             ai_limit,
+            fixed_ai_level,
+            fixed_penalties,
+            opponent_noun,
             force_extended_physics,
+            settings,
         });
     }
     out.sort_by(|a, b| cm_cmp(&a.name, &b.name));
@@ -2149,6 +2611,36 @@ mod tests {
         assert_eq!(normalize_brand("BSR GT3", "rss_gtm_adonis_v8_evo", "BSR - Aston Martin Vantage GT3 EVO", &[]), "Aston Martin");
         assert_eq!(normalize_brand("Teku", "Bassline", "Hot Wheels - Teku: Bassline", &[]), "Hot Wheels");
         assert_eq!(normalize_brand("Roadbeast", "hwzotic", "Hot Wheels - HW35 Roadbeast: Zotic", &[]), "Hot Wheels");
+        assert_eq!(normalize_brand("HiPole Vento", "hipole_vento_uno", "Vento Uno", &[]), "HiPole Vento");
+        assert_eq!(normalize_brand("VentoMotors", "ventomotors_uno_concept", "VentoMotors Uno Prototype", &[]), "VentoMotors");
+        // RSS / VRC / URD fictional codenames resolve to real brands while keeping studio dual-brand
+        assert_eq!(detect_studio_brand("Race Sim Studio", "rss_gt_tornado_v12", "Race Sim Studio"), Some("Race Sim Studio"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gt_tornado_v12", "GT Tornado V12", &[]), Some("Lister"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gt_shadow_v8", "GT Shadow V8", &[]), Some("Saleen"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gt_vortex_v10", "GT Vortex V10", &[]), Some("Dodge"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gtm_cortex_v8", "GT-M Cortex V8", &[]), Some("Chevrolet"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gtm_hyperion_v8", "GT-M Hyperion V8", &[]), Some("Ford"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gtm_aero_v10_evo2", "GT-M Aero V10 Evo2", &[]), Some("Audi"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_gtm_akuro_v6_evo2", "GT-M Akuro V6 Evo2", &[]), Some("Acura"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_lmgt_nisumo_r39_v8", "LMGT Nisumo R39 V8", &[]), Some("Nissan"));
+        assert_eq!(resolve_studio_real_brand("Race Sim Studio", "rss_lmgt_toyama_2zero_v8", "LMGT Toyama 2-Zero V8", &[]), Some("Toyota"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_pt_2024_cadenza", "Cadenza V", &[]), Some("Cadillac"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_pt_2024_arden", "Arden V24", &[]), Some("Acura"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_arc_ta2_chevrette", "TA2 Chevrette", &[]), Some("Chevrolet"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_arc_ta2_dagger", "TA2 Dagger", &[]), Some("Dodge"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_arc_ta2_mare", "TA2 Mare", &[]), Some("Ford"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_erc_1998_alfio", "Alfio Romani 56", &[]), Some("Alfa Romeo"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_erc_1998_pageau", "Pageau 46", &[]), Some("Peugeot"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_erc_1994_vokker", "Vokker 85", &[]), Some("Volvo"));
+        assert_eq!(resolve_studio_real_brand("VRC", "vrc_formula_alpha_2007_mc22", "McLenna MC22", &[]), Some("McLaren"));
+        assert_eq!(resolve_studio_real_brand("T5 2015", "urd_t5_aura_2015", "T5 Aura 2015", &[]), Some("Audi"));
+        assert_eq!(resolve_studio_real_brand("T5 2015", "urd_t5_maures_2015", "T5 Maures 2015", &[]), Some("Mercedes-Benz"));
+        assert_eq!(resolve_studio_real_brand("EnduranceGT", "urd_egt_venom", "Dodge Vider Endurance GT", &[]), Some("Dodge"));
+        assert_eq!(resolve_studio_real_brand("IsottIsotta Franchini", "vrc_pt_2024_isola_csp", "Isotta Fraschini Tipo 6", &[]), Some("Isotta Fraschini"));
+        // Unrelated cars with words like "Tornado" or "Shadow" are NOT hijacked
+        assert_eq!(detect_studio_brand("Berta", "dj_berta_tornado_sp", "Daniel Jimenez"), None);
+        assert_eq!(normalize_brand("Berta", "dj_berta_tornado_sp", "Berta Tornado SP", &[]), "Berta");
+        assert_eq!(detect_studio_brand("URD", "gtsupreme_groupC_urd_c81_83LM", "TonyBarracuda"), None);
         assert_eq!(normalize_class("BCRC GT3", "Aston Martin", "rss_gtm_adonis_v8_evo", "Aston Martin Vantage GT3 EVO", &[], Some(550.0)), "GT3");
         assert_eq!(normalize_class("street drift", "Nissan", "wdts_nissan_180sx", "Nissan 180SX WDT Street", &[], Some(320.0)), "Drift");
         assert_eq!(normalize_class("Group C", "Porsche", "ks_porsche_962c", "Porsche 962C", &[], Some(680.0)), "Prototypes / LMP");
@@ -2246,11 +2738,13 @@ mod tests {
             name: "VRC Formula Alpha 2025".into(),
             brand: "Formula".into(),
             raw_brand: "VRC".into(),
+            extra_brands: vec![],
             class: "Formula".into(),
             raw_class: "race".into(),
             tags: vec!["#NFS".into(), "f1".into()],
             year: Some(2025),
             author: "VRC Modding Team".into(),
+            url: String::new(),
             country: "USA".into(),
             bhp: Some(1000.0),
             weight_kg: Some(798.0),
@@ -2258,6 +2752,7 @@ mod tests {
             skins: 1,
             badge_ok: true,
             is_traffic: false,
+            is_encrypted: false,
             variant_of: None,
             created_ts: 1,
         };
@@ -2269,5 +2764,44 @@ mod tests {
         assert!(eval_cm_car_filter("enabled+&brand:VRC", &car, 0.0, false, false));
         assert!(eval_cm_car_filter("enabled+&(new+)", &car, 0.0, false, true));
         assert!(!eval_cm_car_filter("enabled+&(new+)", &car, 0.0, false, false));
+
+        assert_eq!(normalize_author_url("https://www.patreon.com/fenryr"), "https://www.patreon.com/fenryr");
+        assert_eq!(normalize_author_url("www.youtube.com/getturbo"), "https://www.youtube.com/getturbo");
+        assert_eq!(normalize_author_url("racedepartment.com/downloads/123"), "https://racedepartment.com/downloads/123");
+        assert_eq!(normalize_author_url("N/A"), "");
+        assert_eq!(normalize_author_url("javascript:alert(1)"), "");
+    }
+
+    #[test]
+    fn custom_mode_settings_parser_handles_select_range_bool_hidden_and_overrides() {
+        let raw = "\
+[SETTINGS]
+TRANSITO=1 ; Trânsito; 0 for Madrugada, 1 for Leve, 2 for Normal, 3 for Intenso
+SOM=80 ; Volume do trânsito; from 0 to 100, round to 5
+SPEED_MULT=1 ; Top speed multiplier; from 0.2x to 2; perc.
+hidden_key = 0 ; Secret ; hidden
+raw_only = 57500
+
+[TWEAKS]
+SFP_TYRE_MODEL=0 ; SFP tyre model (alternative model); 1 or 0
+FROZEN_DRIVE=0 ; Frozen track; 1 or 0; not available with SFP_TYRE_MODEL
+";
+        let user = crate::ini::Ini::parse("[SETTINGS]\nTRANSITO=3\nSOM=65\n");
+        let items = parse_custom_mode_settings(raw, Some(&user), Path::new("."));
+        assert_eq!(items.len(), 5);
+        assert_eq!(items[0].key, "TRANSITO");
+        assert_eq!(items[0].kind, "select");
+        assert_eq!(items[0].options.len(), 4);
+        assert_eq!(items[0].value, "3");
+        assert_eq!(items[1].key, "SOM");
+        assert_eq!(items[1].kind, "range");
+        assert_eq!((items[1].min, items[1].max, items[1].step), (Some(0.0), Some(100.0), Some(5.0)));
+        assert_eq!(items[1].value, "65");
+        assert_eq!(items[2].key, "SPEED_MULT");
+        assert_eq!(items[2].suffix, "x");
+        assert_eq!(items[3].section, "TWEAKS");
+        assert_eq!(items[3].label, "SFP tyre model");
+        assert_eq!(items[3].tooltip, "alternative model");
+        assert_eq!(items[4].not_with.as_deref(), Some("SFP_TYRE_MODEL"));
     }
 }

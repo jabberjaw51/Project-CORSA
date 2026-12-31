@@ -13,6 +13,7 @@ use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 // ------------------------------------------------------------------ binary reader
@@ -562,6 +563,7 @@ fn transform_normal(n: [f32; 3], m: &[f32; 16]) -> [f32; 3] {
 struct InsertRule {
     file: String,
     insert_in: Option<String>,
+    insert_after: Option<String>,
     offset: [f32; 3],
     rotation: [f32; 3],
     scale: [f32; 3],
@@ -826,6 +828,7 @@ fn parse_ext_config_into(
                             out.inserts.push(InsertRule {
                                 file: ins_file.clone(),
                                 insert_in: Some(target.to_string()),
+                                insert_after: None,
                                 offset: [if is_right { -off } else { off }, 0.0, 0.0],
                                 rotation: [if is_right { 180.0 } else { 0.0 }, 0.0, 0.0],
                                 scale: [sx, syz, syz],
@@ -848,7 +851,9 @@ fn parse_ext_config_into(
                 let ins_file = ins.trim().trim_matches('"').to_string();
                 if !ins_file.is_empty() {
                     let insert_in = kv_get(&kvs, "INSERT_IN")
-                        .or_else(|| kv_get(&kvs, "INSERT_AFTER"))
+                        .map(|s| s.trim().trim_matches('"').to_string())
+                        .filter(|s| !s.is_empty());
+                    let insert_after = kv_get(&kvs, "INSERT_AFTER")
                         .map(|s| s.trim().trim_matches('"').to_string())
                         .filter(|s| !s.is_empty());
                     let offset = kv_get(&kvs, "OFFSET")
@@ -863,6 +868,7 @@ fn parse_ext_config_into(
                     out.inserts.push(InsertRule {
                         file: ins_file,
                         insert_in,
+                        insert_after,
                         offset,
                         rotation,
                         scale,
@@ -999,6 +1005,9 @@ fn parse_ext_config_into(
                 if let Some(fc) = kv_get(&kvs, "FRESNELC").and_then(|v| v.parse::<f32>().ok()) {
                     props.push(("fresnelC".to_string(), vec![fc.clamp(0.01, 0.5)]));
                 }
+                if let Some(cs) = kv_get(&kvs, "COLOREDSPECULAR").and_then(|v| v.parse::<f32>().ok()) {
+                    props.push(("extColoredReflection".to_string(), vec![cs.clamp(0.0, 1.0)]));
+                }
                 if !props.is_empty() {
                     out.shader_overrides.push(ShaderOverride {
                         materials,
@@ -1118,6 +1127,119 @@ pub fn find_primary_kn5(car_dir: &Path) -> Result<PathBuf> {
     best.map(|(_, p)| p).ok_or_else(|| anyhow!("no primary .kn5 found in {}", car_dir.display()))
 }
 
+fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Fast O(1) check whether a `.kn5` file is encrypted (CSP `__AC_SHADERS_PATCH_KN5ENC` footer
+/// or non-standard header magic/version). Decrypted files with plain tool watermarks like
+/// `AC_CENTRALE_DECRYPT` return `false`.
+pub fn is_kn5_encrypted(path: &Path) -> bool {
+    let Ok(mut f) = fs::File::open(path) else { return false };
+    let Ok(meta) = f.metadata() else { return false };
+    let len = meta.len();
+    if len < 14 {
+        return true;
+    }
+    let mut hdr = [0u8; 14];
+    if f.read_exact(&mut hdr).is_err() {
+        return false;
+    }
+    if &hdr[..6] != b"sc6969" {
+        return true;
+    }
+    let ver = i32::from_le_bytes([hdr[6], hdr[7], hdr[8], hdr[9]]);
+    if !(2..=8).contains(&ver) {
+        return true;
+    }
+    let tail_len = len.min(256) as usize;
+    if f.seek(SeekFrom::End(-(tail_len as i64))).is_err() {
+        return false;
+    }
+    let mut tail = vec![0u8; tail_len];
+    if f.read_exact(&mut tail).is_err() {
+        return false;
+    }
+    contains_subslice(&tail, b"__AC_SHADERS_PATCH_KN5ENC") || contains_subslice(&tail, b"KN5ENC")
+}
+
+/// Sentinel error message returned when a car's 3D model is encrypted or has crystal-scrambled geometry.
+pub const ENCRYPTED_3D_SENTINEL: &str = "__ENCRYPTED_3D__";
+
+/// Checks whether a car's primary `.kn5` (the model loaded by the 3D showroom) is encrypted.
+pub fn is_car_dir_encrypted(car_dir: &Path) -> bool {
+    match find_primary_kn5(car_dir) {
+        Ok(p) => is_kn5_encrypted(&p),
+        Err(_) => false,
+    }
+}
+
+/// Detects CSP/AC crystal-scrambled geometry (including files whose footer tag was stripped by
+/// failed decryptors such as `AC_CENTRALE_DECRYPT`, leaving vertex normals randomly sign-flipped).
+/// Clean cars score ~0–2% inverted pairs / ~0–0.5% normal cancellation; scrambled cars score ~73% / ~58%.
+pub fn is_kn5_geometry_scrambled(kn5: &Kn5File) -> bool {
+    const MAX_SAMPLE_TRIS: usize = 2000;
+    let mut total = 0usize;
+    let mut neg_dot = 0usize;
+    let mut cancel = 0usize;
+
+    fn walk(node: &Kn5Node, total: &mut usize, neg_dot: &mut usize, cancel: &mut usize) {
+        if *total >= MAX_SAMPLE_TRIS || !node.active || is_static_hidden_name(&node.name) {
+            return;
+        }
+        if let Kn5NodeKind::Mesh(m) = &node.kind {
+            if m.active && m.is_visible && m.is_renderable && m.verts.len() >= 3 && m.indices.len() >= 3 {
+                let tri_count = m.indices.len() / 3;
+                let step = (tri_count / 250).max(1) * 3;
+                let mut t = 0usize;
+                while t + 2 < m.indices.len() && *total < MAX_SAMPLE_TRIS {
+                    let i0 = m.indices[t] as usize;
+                    let i1 = m.indices[t + 1] as usize;
+                    let i2 = m.indices[t + 2] as usize;
+                    t += step;
+                    if i0 >= m.verts.len() || i1 >= m.verts.len() || i2 >= m.verts.len() {
+                        continue;
+                    }
+                    let v0 = m.verts[i0];
+                    let v1 = m.verts[i1];
+                    let v2 = m.verts[i2];
+                    let n0 = [v0[3], v0[4], v0[5]];
+                    let n1 = [v1[3], v1[4], v1[5]];
+                    let n2 = [v2[3], v2[4], v2[5]];
+                    let l0 = (n0[0] * n0[0] + n0[1] * n0[1] + n0[2] * n0[2]).sqrt();
+                    let l1 = (n1[0] * n1[0] + n1[1] * n1[1] + n1[2] * n1[2]).sqrt();
+                    let l2 = (n2[0] * n2[0] + n2[1] * n2[1] + n2[2] * n2[2]).sqrt();
+                    if !l0.is_finite() || !l1.is_finite() || !l2.is_finite() || l0 < 0.1 || l1 < 0.1 || l2 < 0.1 {
+                        continue;
+                    }
+                    *total += 1;
+                    let d01 = (n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2]) / (l0 * l1);
+                    let d12 = (n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]) / (l1 * l2);
+                    let d20 = (n2[0] * n0[0] + n2[1] * n0[1] + n2[2] * n0[2]) / (l2 * l0);
+                    if d01 < -0.2 || d12 < -0.2 || d20 < -0.2 {
+                        *neg_dot += 1;
+                    }
+                    let ax = (n0[0] / l0 + n1[0] / l1 + n2[0] / l2) / 3.0;
+                    let ay = (n0[1] / l0 + n1[1] / l1 + n2[1] / l2) / 3.0;
+                    let az = (n0[2] / l0 + n1[2] / l1 + n2[2] / l2) / 3.0;
+                    if (ax * ax + ay * ay + az * az).sqrt() < 0.45 {
+                        *cancel += 1;
+                    }
+                }
+            }
+        }
+        for ch in &node.children {
+            walk(ch, total, neg_dot, cancel);
+            if *total >= MAX_SAMPLE_TRIS {
+                break;
+            }
+        }
+    }
+
+    walk(&kn5.root, &mut total, &mut neg_dot, &mut cancel);
+    total >= 100 && neg_dot * 100 >= total * 35 && cancel * 100 >= total * 25
+}
+
 fn is_static_hidden_name(name: &str) -> bool {
     let u = name.to_ascii_uppercase();
     u.contains("_BLUR")
@@ -1136,15 +1258,43 @@ fn matches_any(patterns: &[String], name: &str) -> bool {
     patterns.iter().any(|p| csp_match(p, name))
 }
 
-fn collect_node_transforms(node: &Kn5Node, parent: &[f32; 16], map: &mut HashMap<String, [f32; 16]>) {
+fn collect_node_transforms(
+    node: &Kn5Node,
+    parent: &[f32; 16],
+    world_map: &mut HashMap<String, [f32; 16]>,
+    dummy_parent_map: &mut HashMap<String, [f32; 16]>,
+    mesh_parent_map: &mut HashMap<String, [f32; 16]>,
+) {
+    let key = node.name.to_ascii_lowercase();
     let world = match &node.kind {
-        Kn5NodeKind::Dummy(m) => mat4_mul(m, parent),
-        Kn5NodeKind::Mesh(_) => *parent,
+        Kn5NodeKind::Dummy(m) => {
+            dummy_parent_map.entry(key.clone()).or_insert(*parent);
+            mat4_mul(m, parent)
+        }
+        Kn5NodeKind::Mesh(_) => {
+            mesh_parent_map.entry(key.clone()).or_insert(*parent);
+            *parent
+        }
     };
-    map.entry(node.name.to_ascii_lowercase()).or_insert(world);
+    world_map.entry(key).or_insert(world);
     for ch in &node.children {
-        collect_node_transforms(ch, &world, map);
+        collect_node_transforms(ch, &world, world_map, dummy_parent_map, mesh_parent_map);
     }
+}
+
+/// Returns true when an inserted `.kn5` contains top-level AC physics wheel rig nodes
+/// (`WHEEL_LF`..`WHEEL_RR`). In Assetto Corsa, these nodes are always positioned in car-root
+/// space regardless of where `INSERT_AFTER` places them in the scene graph (e.g. under a
+/// rotated `CAR` dummy like in `ac_legends_gtc_porsche_911_swb`).
+fn is_ac_car_root_rig(root: &Kn5Node) -> bool {
+    fn has_wheel_node(node: &Kn5Node, depth: usize) -> bool {
+        let u = node.name.trim().to_ascii_uppercase();
+        if matches!(u.as_str(), "WHEEL_LF" | "WHEEL_RF" | "WHEEL_LR" | "WHEEL_RR") {
+            return true;
+        }
+        depth < 2 && node.children.iter().any(|ch| has_wheel_node(ch, depth + 1))
+    }
+    has_wheel_node(root, 0)
 }
 
 #[derive(Serialize)]
@@ -1205,7 +1355,7 @@ pub struct BuiltShowroomCar {
 
 fn is_glass_shader(shader: &str) -> bool {
     let sh = shader.to_ascii_lowercase();
-    sh.contains("windscreen") || sh.contains("glass") || sh.contains("perpixelalpha")
+    sh.contains("windscreen") || sh.contains("glass")
 }
 
 fn classify_material(m: &Kn5Material) -> &'static str {
@@ -1213,7 +1363,12 @@ fn classify_material(m: &Kn5Material) -> &'static str {
     let nm = m.name.to_ascii_lowercase();
     if is_glass_shader(&m.shader)
         || (m.blend_mode == 1
-            && (nm.contains("glass") || nm.contains("window") || nm.contains("windscreen") || nm.contains("lens") || nm.contains("visor")))
+            && (nm.contains("glass")
+                || nm.contains("window")
+                || nm.contains("windscreen")
+                || nm.contains("lens")
+                || nm.contains("visor")
+                || nm.contains("vetro")))
     {
         "glass"
     } else if sh.contains("tyre") || nm.contains("tyre") || nm.contains("tire") || nm.contains("rubber") {
@@ -1233,18 +1388,25 @@ fn classify_material(m: &Kn5Material) -> &'static str {
         || nm.contains("dash")
     {
         "matte"
-    } else if nm.contains("chrome") || nm.contains("mirror") || (m.fresnel_max >= 0.85 && m.specular >= 0.6) {
+    } else if (nm.contains("chrome") || nm.contains("mirror") || nm.contains("cromo"))
+        && !nm.contains("paint")
+        && !nm.contains("body")
+        && !nm.contains("livery")
+    {
         "chrome"
     } else if sh.contains("carpaint")
+        || sh.contains("damage_dirt")
         || nm.contains("body")
         || nm.contains("paint")
         || nm.contains("chassi")
         || nm.contains("livery")
         || nm.contains("skin")
         || (sh.contains("multimap") && (m.fresnel_max >= 0.14 || m.fresnel_c >= 0.14))
-        || m.fresnel_max >= 0.35
+        || (m.fresnel_max >= 0.35 && m.fresnel_c < 0.45)
     {
         "paint"
+    } else if m.fresnel_c >= 0.45 && m.fresnel_max >= 0.90 && m.specular >= 0.7 {
+        "chrome"
     } else if m.emissive[0] > 0.5 || m.emissive[1] > 0.5 || m.emissive[2] > 0.5 {
         "light"
     } else {
@@ -1461,13 +1623,89 @@ struct EmitCtx<'a> {
     hide_patterns: &'a [String],
     out_meshes: &'a mut Vec<OutMesh>,
     bin_buf: &'a mut Vec<u8>,
-    bbox: &'a mut [f32; 6],
-    has_bbox: &'a mut bool,
+    mesh_bounds: &'a mut Vec<([f32; 3], [f32; 3], usize)>,
     tri_count: &'a mut usize,
 }
 
+fn compute_robust_bbox(bounds: &[([f32; 3], [f32; 3], usize)]) -> [f32; 6] {
+    let default_bbox = [-1.0, 0.0, -2.0, 1.0, 1.2, 2.0];
+    // Filter out collapsed/degenerate point-meshes and extreme >20m stray artifacts
+    let valid: Vec<&([f32; 3], [f32; 3], usize)> = bounds
+        .iter()
+        .filter(|(mn, mx, vc)| {
+            *vc > 0
+                && mn.iter().all(|v| v.is_finite() && v.abs() < 20.0)
+                && mx.iter().all(|v| v.is_finite() && v.abs() < 20.0)
+                && ((mx[0] - mn[0]) + (mx[1] - mn[1]) + (mx[2] - mn[2])) > 1e-3
+        })
+        .collect();
+    if valid.is_empty() {
+        return default_bbox;
+    }
+    let total_v: usize = valid.iter().map(|(_, _, vc)| *vc).sum();
+    let wmedian = |axis: usize| -> f32 {
+        let mut pts: Vec<(f32, usize)> = valid.iter().map(|(mn, mx, vc)| ((mn[axis] + mx[axis]) * 0.5, *vc)).collect();
+        pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let half = total_v / 2;
+        let mut acc = 0usize;
+        for (val, w) in pts {
+            acc += w;
+            if acc >= half {
+                return val;
+            }
+        }
+        0.0
+    };
+    let med = [wmedian(0), wmedian(1), wmedian(2)];
+    let mut bbox = [f32::INFINITY, f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    let mut used = false;
+    for (mn, mx, vc) in &valid {
+        let small = *vc * 20 < total_v; // < 5% of total vertices
+        let cx = (mn[0] + mx[0]) * 0.5;
+        let cy = (mn[1] + mx[1]) * 0.5;
+        let cz = (mn[2] + mx[2]) * 0.5;
+        let outlier = small
+            && ((cx - med[0]).abs() > 3.5
+                || (cy - med[1]) > 3.0
+                || (cy - med[1]) < -2.2
+                || (cz - med[2]).abs() > 5.5
+                || (mx[0] - med[0]).abs() > 4.2
+                || (mn[0] - med[0]).abs() > 4.2
+                || (mx[1] - med[1]) > 3.8
+                || (mn[1] - med[1]) < -2.5
+                || (mx[2] - med[2]).abs() > 6.5
+                || (mn[2] - med[2]).abs() > 6.5);
+        if outlier {
+            continue;
+        }
+        for k in 0..3 {
+            bbox[k] = bbox[k].min(mn[k]);
+            bbox[k + 3] = bbox[k + 3].max(mx[k]);
+        }
+        used = true;
+    }
+    if !used {
+        for (mn, mx, _) in &valid {
+            for k in 0..3 {
+                bbox[k] = bbox[k].min(mn[k]);
+                bbox[k + 3] = bbox[k + 3].max(mx[k]);
+            }
+        }
+    }
+    if bbox[0].is_finite() { bbox } else { default_bbox }
+}
+
+fn is_static_rim_node(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_uppercase().as_str(),
+        "RIM_LF" | "RIM_RF" | "RIM_LR" | "RIM_RR"
+    )
+}
+
 fn emit_node(node: &Kn5Node, parent: &[f32; 16], ctx: &mut EmitCtx<'_>) {
-    if !node.active || is_static_hidden_name(&node.name) || matches_any(ctx.hide_patterns, &node.name) {
+    // At standstill (showroom), AC's blurred_objects system forces static RIM_LF..RR active even if exported inactive.
+    let active = node.active || is_static_rim_node(&node.name);
+    if !active || is_static_hidden_name(&node.name) || matches_any(ctx.hide_patterns, &node.name) {
         return;
     }
     let world = match &node.kind {
@@ -1495,38 +1733,41 @@ fn emit_node(node: &Kn5Node, parent: &[f32; 16], ctx: &mut EmitCtx<'_>) {
                     ctx.bin_buf.push(0);
                 }
                 let v_off = ctx.bin_buf.len();
+                let tri_indices = (mesh.indices.len() / 3) * 3;
+                // Only vertices actually referenced by drawn triangles may contribute to the
+                // bounding box — many 3ds Max / ksEditor exports retain thousands of orphan
+                // unreferenced vertices in `mesh.verts` that otherwise drag `minY` below the tires.
+                let mut used_verts = vec![false; mesh.verts.len()];
+                let mut used_count = 0usize;
+                for &idx in &mesh.indices[..tri_indices] {
+                    let i = idx as usize;
+                    if i < used_verts.len() && !used_verts[i] {
+                        used_verts[i] = true;
+                        used_count += 1;
+                    }
+                }
                 let mut local_min = [f32::INFINITY; 3];
                 let mut local_max = [f32::NEG_INFINITY; 3];
-                for v in &mesh.verts {
+                for (vi, v) in mesh.verts.iter().enumerate() {
                     let p = transform_pos([v[0], v[1], v[2]], parent);
                     let n = transform_normal([v[3], v[4], v[5]], parent);
-                    for k in 0..3 {
-                        if p[k].is_finite() {
-                            local_min[k] = local_min[k].min(p[k]);
-                            local_max[k] = local_max[k].max(p[k]);
+                    if used_verts[vi] {
+                        for k in 0..3 {
+                            if p[k].is_finite() {
+                                local_min[k] = local_min[k].min(p[k]);
+                                local_max[k] = local_max[k].max(p[k]);
+                            }
                         }
                     }
                     for f in [p[0], p[1], p[2], n[0], n[1], n[2], v[6], v[7]] {
                         ctx.bin_buf.extend_from_slice(&f.to_le_bytes());
                     }
                 }
-                if local_min[0].is_finite() && !transparent {
-                    // Ignore freak outlier meshes > 20m away from origin
-                    if local_max[0].abs() < 20.0 && local_max[1].abs() < 20.0 && local_max[2].abs() < 20.0 {
-                        if !*ctx.has_bbox {
-                            *ctx.bbox = [local_min[0], local_min[1], local_min[2], local_max[0], local_max[1], local_max[2]];
-                            *ctx.has_bbox = true;
-                        } else {
-                            for k in 0..3 {
-                                ctx.bbox[k] = ctx.bbox[k].min(local_min[k]);
-                                ctx.bbox[k + 3] = ctx.bbox[k + 3].max(local_max[k]);
-                            }
-                        }
-                    }
+                if local_min[0].is_finite() && !transparent && used_count > 0 {
+                    ctx.mesh_bounds.push((local_min, local_max, used_count));
                 }
 
                 let i_off = ctx.bin_buf.len();
-                let tri_indices = (mesh.indices.len() / 3) * 3;
                 if flip_winding {
                     for tri in mesh.indices[..tri_indices].chunks_exact(3) {
                         ctx.bin_buf.extend_from_slice(&tri[0].to_le_bytes());
@@ -1559,11 +1800,25 @@ fn emit_node(node: &Kn5Node, parent: &[f32; 16], ctx: &mut EmitCtx<'_>) {
 
 /// Build the complete 3D showroom scene for a car and skin, applying CSP `ext_config.ini` rules.
 pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<BuiltShowroomCar> {
+    build_showroom_car_opts(ac_root, car_id, skin, false)
+}
+
+/// Same as `build_showroom_car`, with an option to bypass encrypted/scrambled-geometry rejection
+/// when the user explicitly requests 3D for an encrypted car.
+pub fn build_showroom_car_opts(
+    ac_root: &Path,
+    car_id: &str,
+    skin: &str,
+    allow_encrypted: bool,
+) -> Result<BuiltShowroomCar> {
     let car_dir = ac_root.join("content/cars").join(car_id);
     if !car_dir.is_dir() {
         bail!("car folder not found: {car_id}");
     }
     let primary_path = find_primary_kn5(&car_dir)?;
+    if !allow_encrypted && is_kn5_encrypted(&primary_path) {
+        bail!("{ENCRYPTED_3D_SENTINEL}");
+    }
     let primary_name = primary_path
         .file_name()
         .and_then(|s| s.to_str())
@@ -1572,6 +1827,9 @@ pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<Bu
 
     let raw = fs::read(&primary_path)?;
     let mut primary = parse_kn5(&raw)?;
+    if !allow_encrypted && is_kn5_geometry_scrambled(&primary) {
+        bail!("{ENCRYPTED_3D_SENTINEL}");
+    }
 
     // Parse CSP ext_config.ini (car extension first, then skin-specific override) + blurred_objects.ini
     let mut csp = CspConfig::default();
@@ -1581,9 +1839,20 @@ pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<Bu
         parse_ext_config_into(&car_dir.join("skins").join(skin).join("ext_config.ini"), &car_dir, &primary_name, skin, &mut csp, 0);
     }
 
-    // Collect world transforms of every node in the primary KN5 so INSERT_IN targets work cleanly.
+    // Collect world & parent transforms of every node in the primary KN5:
+    // - INSERT_IN attaches as a child of the target (uses target's world transform)
+    // - INSERT_AFTER attaches as a sibling of the target (uses target mesh's parent transform,
+    //   falling back to target dummy's parent transform if no mesh shares the name).
     let mut node_transforms: HashMap<String, [f32; 16]> = HashMap::new();
-    collect_node_transforms(&primary.root, &IDENTITY, &mut node_transforms);
+    let mut dummy_parent_transforms: HashMap<String, [f32; 16]> = HashMap::new();
+    let mut mesh_parent_transforms: HashMap<String, [f32; 16]> = HashMap::new();
+    collect_node_transforms(
+        &primary.root,
+        &IDENTITY,
+        &mut node_transforms,
+        &mut dummy_parent_transforms,
+        &mut mesh_parent_transforms,
+    );
 
     // Master texture pool: start with primary KN5 embedded textures
     let mut tex_pool: HashMap<String, Vec<u8>> = std::mem::take(&mut primary.textures);
@@ -1600,11 +1869,20 @@ pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<Bu
         for (k, v) in std::mem::take(&mut ins_kn5.textures) {
             tex_pool.entry(k).or_insert(v);
         }
-        let anchor = rule
-            .insert_in
-            .as_ref()
-            .and_then(|target| node_transforms.get(&target.to_ascii_lowercase()).copied())
-            .unwrap_or(IDENTITY);
+        let anchor = if let Some(ref target) = rule.insert_in {
+            node_transforms.get(&target.to_ascii_lowercase()).copied().unwrap_or(IDENTITY)
+        } else if is_ac_car_root_rig(&ins_kn5.root) {
+            IDENTITY
+        } else if let Some(ref target) = rule.insert_after {
+            let key = target.to_ascii_lowercase();
+            mesh_parent_transforms
+                .get(&key)
+                .or_else(|| dummy_parent_transforms.get(&key))
+                .copied()
+                .unwrap_or(IDENTITY)
+        } else {
+            IDENTITY
+        };
         let local_trs = mat4_trs(rule.offset, rule.rotation, rule.scale);
         let world = mat4_mul(&local_trs, &anchor);
         inserted_kn5s.push((ins_kn5, world));
@@ -1625,8 +1903,7 @@ pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<Bu
     let mut all_materials: Vec<OutMaterial> = Vec::new();
     let mut out_meshes: Vec<OutMesh> = Vec::new();
     let mut bin_buf: Vec<u8> = Vec::new();
-    let mut bbox = [-1.0, 0.0, -2.0, 1.0, 1.2, 2.0];
-    let mut has_bbox = false;
+    let mut mesh_bounds: Vec<([f32; 3], [f32; 3], usize)> = Vec::new();
     let mut tri_count = 0usize;
 
     let mut base_hide = csp.hide_base.clone();
@@ -1679,8 +1956,7 @@ pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<Bu
             hide_patterns: &base_hide,
             out_meshes: &mut out_meshes,
             bin_buf: &mut bin_buf,
-            bbox: &mut bbox,
-            has_bbox: &mut has_bbox,
+            mesh_bounds: &mut mesh_bounds,
             tri_count: &mut tri_count,
         };
         emit_node(&primary.root, &IDENTITY, &mut ctx);
@@ -1694,12 +1970,13 @@ pub fn build_showroom_car(ac_root: &Path, car_id: &str, skin: &str) -> Result<Bu
             hide_patterns: &csp.hide_all,
             out_meshes: &mut out_meshes,
             bin_buf: &mut bin_buf,
-            bbox: &mut bbox,
-            has_bbox: &mut has_bbox,
+            mesh_bounds: &mut mesh_bounds,
             tri_count: &mut tri_count,
         };
         emit_node(&ins.root, world, &mut ctx);
     }
+
+    let bbox = compute_robust_bbox(&mesh_bounds);
 
     if out_meshes.is_empty() {
         bail!("no renderable meshes in {}", primary_name);
@@ -1974,7 +2251,7 @@ pub fn pack_model_and_textures(
 // ------------------------------------------------------------------ On-disk mini 3D cache
 
 const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
-const DISK_CACHE_VER: u32 = 4;
+const DISK_CACHE_VER: u32 = 11;
 const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
 const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -2706,5 +2983,257 @@ mod tests {
             .find(|m| m["name"].as_str() == Some("tires"))
             .expect("missing tires material");
         assert_eq!(tires_mat["kind"].as_str(), Some("rubber"));
+    }
+
+    #[test]
+    fn kn5_encryption_detection_catches_csp_kn5enc_and_ignores_decrypted_cars() {
+        let dir = std::env::temp_dir().join(format!("pc_kn5_enc_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+
+        let plain = dir.join("plain.kn5");
+        let mut p_bytes = b"sc6969".to_vec();
+        p_bytes.extend_from_slice(&6i32.to_le_bytes());
+        p_bytes.extend_from_slice(&0i32.to_le_bytes());
+        p_bytes.extend_from_slice(&[0u8; 64]);
+        fs::write(&plain, &p_bytes).unwrap();
+        assert!(!is_kn5_encrypted(&plain));
+
+        let decrypted = dir.join("decrypted.kn5");
+        let mut d_bytes = p_bytes.clone();
+        d_bytes.extend_from_slice(b"AC_CENTRALE_DECRYPT");
+        fs::write(&decrypted, &d_bytes).unwrap();
+        assert!(!is_kn5_encrypted(&decrypted));
+
+        let csp_enc = dir.join("csp_enc.kn5");
+        let mut e_bytes = p_bytes.clone();
+        e_bytes.extend_from_slice(b"__AC_SHADERS_PATCH_KN5ENC_v1__\x01\x00\x00\x00");
+        fs::write(&csp_enc, &e_bytes).unwrap();
+        assert!(is_kn5_encrypted(&csp_enc));
+
+        let bad_magic = dir.join("bad_magic.kn5");
+        fs::write(&bad_magic, b"ENC999\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00").unwrap();
+        assert!(is_kn5_encrypted(&bad_magic));
+
+        let _ = fs::remove_dir_all(&dir);
+
+        // Verify geometric crystal detector on clean vs sign-scrambled normals
+        let mut clean_verts = Vec::new();
+        let mut scr_verts = Vec::new();
+        let mut indices = Vec::new();
+        for i in 0..150u16 {
+            let b = i * 3;
+            clean_verts.push([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+            clean_verts.push([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
+            clean_verts.push([0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
+            scr_verts.push([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+            scr_verts.push([1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0]);
+            scr_verts.push([0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
+            indices.extend_from_slice(&[b, b + 1, b + 2]);
+        }
+        let mk = |verts: Vec<[f32; 8]>| Kn5File {
+            version: 6,
+            textures: HashMap::new(),
+            materials: Vec::new(),
+            root: Kn5Node {
+                name: "root".into(),
+                active: true,
+                kind: Kn5NodeKind::Mesh(Kn5Mesh {
+                    name: "body".into(),
+                    active: true,
+                    is_visible: true,
+                    is_transparent: false,
+                    is_renderable: true,
+                    material_id: 0,
+                    verts,
+                    indices: indices.clone(),
+                }),
+                children: Vec::new(),
+            },
+        };
+        assert!(!is_kn5_geometry_scrambled(&mk(clean_verts)));
+        assert!(is_kn5_geometry_scrambled(&mk(scr_verts)));
+
+        // Optional real-disk check for a known crystal-scrambled car vs its clean counterpart
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        let scr_polo = ac.join("content/cars/acdz_ramy_polo_2014/vw_polo_gti_2014.kn5");
+        let clean_polo = ac.join("content/cars/vw_polo_gti_2014/vw_polo_gti_2014.kn5");
+        if scr_polo.is_file() && clean_polo.is_file() {
+            let p_scr = parse_kn5(&fs::read(&scr_polo).unwrap()).unwrap();
+            let p_cln = parse_kn5(&fs::read(&clean_polo).unwrap()).unwrap();
+            assert!(is_kn5_geometry_scrambled(&p_scr));
+            assert!(!is_kn5_geometry_scrambled(&p_cln));
+        }
+    }
+
+    #[test]
+    fn real_ferrari_499p_carpaint_classifies_as_paint_not_chrome() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/ferrari_499p_2023/ferrari_499p.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "ferrari_499p_2023", "Skin00").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let paint_mat = hdr["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"].as_str() == Some("EXT_CARPAINT"))
+            .expect("missing EXT_CARPAINT material");
+        assert_eq!(paint_mat["kind"].as_str(), Some("paint"));
+    }
+
+    #[test]
+    fn real_nissan_pulsar_ignores_floating_outlier_mesh_in_bbox() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/jtc_bk_nissan_pulsar_gtir_1990_jtc_1992/bk_nissan_pulsar_gtir_1990.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "jtc_bk_nissan_pulsar_gtir_1990_jtc_1992", "NisPul").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let bb: Vec<f64> = hdr["bbox"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let cx = (bb[0] + bb[3]) * 0.5;
+        let sy = bb[4] - bb[1];
+        assert!(sy < 2.2 && sy > 0.8, "expected normal car height without 7m outlier, got bbox={bb:?}");
+        assert!(cx.abs() < 0.3, "expected centered X without -2.75m outlier, got bbox={bb:?}");
+    }
+
+    #[test]
+    fn real_bmw_inactive_rims_and_insert_after_transforms_work() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        // 1. BMW M4 GT4: RIM_LF..RR exported inactive in KN5 must still render
+        if ac.join("content/cars/gt4_bmw_m4/bmw_m4.kn5").is_file() {
+            let built = build_showroom_car(ac, "gt4_bmw_m4", "").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let rim_cnt = hdr["meshes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["name"].as_str().map(|s| s.starts_with("RIM_")).unwrap_or(false))
+                .count();
+            assert!(rim_cnt >= 4, "expected static RIM_LF..RR meshes to render, got {rim_cnt}");
+        }
+        // 2. BMW M3 Evo DTM: INSERT_AFTER=DISC_LF must keep BBS20 wheels centered on the car (not offset by DISC_LF)
+        if ac.join("content/cars/t78_m3evo89_dtm/t78_m3evo89_lodA.kn5").is_file() {
+            let built = build_showroom_car(ac, "t78_m3evo89_dtm", "13_agoeser").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let bb: Vec<f64> = hdr["bbox"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            let cx = (bb[0] + bb[3]) * 0.5;
+            assert!(cx.abs() < 0.25, "expected M3 DTM wheels centered via INSERT_AFTER parent, got bbox={bb:?}");
+        }
+        // 3. BMW M1 Rally: INSERT_AFTER=WHEEL_LF keeps copiloto inside cabin instead of on the hood
+        if ac.join("content/cars/rfc_bmw_m1_rally/bmwm1.kn5").is_file() {
+            let built = build_showroom_car(ac, "rfc_bmw_m1_rally", "").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let bin = &built.payload[4 + hlen..];
+            let cop = hdr["meshes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["name"].as_str().map(|s| s.to_ascii_lowercase().contains("copilote")).unwrap_or(false))
+                .expect("expected copiloto mesh");
+            let v_off = cop["v_off"].as_u64().unwrap() as usize;
+            let z = f32::from_le_bytes(bin[v_off + 8..v_off + 12].try_into().unwrap());
+            assert!(z < 0.9, "expected copiloto seated inside cabin (z < 0.9), not on front wheel/hood, got z={z}");
+        }
+    }
+
+    #[test]
+    fn real_porsche_911_swb_wheels_sit_on_ground_not_roof() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if ac.join("content/cars/ac_legends_gtc_porsche_911_swb/porsche_911swb.kn5").is_file() {
+            let built = build_showroom_car(ac, "ac_legends_gtc_porsche_911_swb", "47_daytona_1969").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let bin = &built.payload[4 + hlen..];
+            let bb: Vec<f64> = hdr["bbox"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            assert!(
+                bb[1] > -0.15 && bb[4] < 1.55,
+                "expected Porsche 911 SWB bbox without roof/underground wheels, got bbox={bb:?}"
+            );
+            let mut tire_meshes = 0usize;
+            for m in hdr["meshes"].as_array().unwrap() {
+                let name = m["name"].as_str().unwrap_or("");
+                if name.to_ascii_lowercase().contains("geo_tire") {
+                    tire_meshes += 1;
+                    let v_off = m["v_off"].as_u64().unwrap() as usize;
+                    let v_count = m["v_count"].as_u64().unwrap() as usize;
+                    let (mut min_y, mut max_y) = (f32::INFINITY, f32::NEG_INFINITY);
+                    for i in 0..v_count {
+                        let o = v_off + i * 32;
+                        let y = f32::from_le_bytes(bin[o + 4..o + 8].try_into().unwrap());
+                        min_y = min_y.min(y);
+                        max_y = max_y.max(y);
+                    }
+                    assert!(
+                        min_y > -0.1 && max_y < 0.8,
+                        "expected tire {name} on ground (y in [-0.1, 0.8]), got [{min_y}, {max_y}]"
+                    );
+                }
+            }
+            assert_eq!(tire_meshes, 4, "expected 4 torq_thrust_magnesium tire meshes");
+        }
+
+        // Also verify INSERT_AFTER mesh-parent preference on C8 Z06 70th badge (stays on door, not shifted +0.85m)
+        if ac.join("content/cars/GCP_jw_chevrolet_c8_zo6_z07/jw_chevrolet_c8_zo6_z07.kn5").is_file() {
+            let built = build_showroom_car(ac, "GCP_jw_chevrolet_c8_zo6_z07", "G1W_white_pearl_70th").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let bin = &built.payload[4 + hlen..];
+            if let Some(m) = hdr["meshes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["name"].as_str() == Some("GEO_DOOR_L_SUB2"))
+            {
+                let v_off = m["v_off"].as_u64().unwrap() as usize;
+                let x = f32::from_le_bytes(bin[v_off..v_off + 4].try_into().unwrap());
+                assert!(x.abs() < 1.1, "expected 70th door badge on door (|x| < 1.1), got x={x}");
+            }
+        }
+    }
+
+    #[test]
+    fn real_porsche_993_gt2_ignores_orphan_vertices_and_sits_on_ground() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/rms_993_gt2_evo/rms_993_gt2_evo.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "rms_993_gt2_evo", "00ALMS_Konrad").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let bb: Vec<f64> = hdr["bbox"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        // Tires sit at y = -0.140; orphan vertices in bonnet_pin3/engine_cover_pin1 reached -0.587 / -2.974.
+        assert!(
+            bb[1] > -0.20 && bb[1] < -0.08,
+            "expected Porsche 993 GT2 minY at tire contact (~-0.14), not floating via orphan verts, got bbox={bb:?}"
+        );
+    }
+
+    #[test]
+    fn real_trophy_truck_opaque_perpixelalpha_tires_render_solid_rubber() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/trophy_truck/trophytruck.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "trophy_truck", "OC3D").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let mats = hdr["materials"].as_array().unwrap();
+        let mut checked = 0usize;
+        for m in hdr["meshes"].as_array().unwrap() {
+            let name = m["name"].as_str().unwrap_or("");
+            if name.starts_with("TYRE_") {
+                checked += 1;
+                assert_eq!(m["transparent"].as_bool(), Some(false), "tire {name} should be opaque when blend_mode=0");
+                let mat = &mats[m["mat"].as_u64().unwrap() as usize];
+                assert_eq!(mat["kind"].as_str(), Some("rubber"), "tire {name} should classify as rubber, not glass");
+            }
+        }
+        assert_eq!(checked, 4, "expected 4 TYRE_* meshes on trophy_truck");
     }
 }

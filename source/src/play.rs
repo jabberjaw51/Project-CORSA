@@ -254,9 +254,15 @@ pub struct Config {
     #[serde(default)]
     pub force_2d_cars: Vec<String>,
     #[serde(default)]
+    pub force_3d_cars: Vec<String>,
+    #[serde(default)]
     pub hidden_cars: Vec<String>,
     #[serde(default)]
     pub unhidden_cars: Vec<String>,
+    #[serde(default)]
+    pub nation_popular_add: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub nation_popular_remove: BTreeMap<String, Vec<String>>,
     #[serde(default = "default_true")]
     pub showroom_3d: bool,
     #[serde(default = "default_garage_sort")]
@@ -285,8 +291,11 @@ impl Default for Config {
             brand_overrides: BTreeMap::new(),
             brand_icons: BTreeMap::new(),
             force_2d_cars: Vec::new(),
+            force_3d_cars: Vec::new(),
             hidden_cars: Vec::new(),
             unhidden_cars: Vec::new(),
+            nation_popular_add: BTreeMap::new(),
+            nation_popular_remove: BTreeMap::new(),
             showroom_3d: true,
             garage_sort: default_garage_sort(),
             garage_mode: None,

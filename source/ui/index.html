@@ -209,7 +209,15 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .upd-btns .btn,.upd-btns .btn.ghost{padding:6px 12px;font-size:11px;clip-path:none}
 .upd-notes{margin-top:8px;font-size:11.5px;color:var(--dim)}
 .upd-notes summary{cursor:pointer;color:#ffd23c;user-select:none}
-.upd-notes pre{margin:6px 0 0;padding:8px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14);color:#dbe0e8;font-family:inherit;white-space:pre-wrap;max-height:120px;overflow:auto;line-height:1.35}
+.upd-notes-body{margin:6px 0 0;padding:8px 10px;background:rgba(0,0,0,.48);border:1px solid rgba(255,255,255,.14);color:#dbe0e8;max-height:220px;overflow:auto;line-height:1.45;font-size:12px}
+.upd-notes-body h4{margin:8px 0 4px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#ffd23c}
+.upd-notes-body h4:first-child{margin-top:0}
+.upd-notes-body p{margin:3px 0}
+.upd-notes-body ul{margin:3px 0 5px 16px;padding:0}
+.upd-notes-body li{margin:2px 0}
+.upd-notes-body code{background:rgba(255,255,255,.1);padding:0 4px;font-size:11px;color:#fff}
+.upd-note-img{display:block;max-width:100%;max-height:190px;object-fit:contain;margin:6px 0;border:1px solid rgba(255,255,255,.22);background:#080808;cursor:zoom-in}
+.upd-note-img.zoomed{max-height:none;cursor:zoom-out}
 .pcstrip{flex:none;display:flex;align-items:center;gap:16px;height:34px;padding:0 26px;background:linear-gradient(90deg,#d8dcdf,#c9cdd1);color:#262a30;clip-path:polygon(0 0,100% 0,calc(100% - 14px) 100%,12px 100%);margin:0 36px 0 20px;user-select:none}
 .pcstrip b{letter-spacing:.14em;text-transform:uppercase;font-size:13px} .pcstrip .sp{flex:1}
 .pcstrip .keys{font-size:11px;letter-spacing:.1em;opacity:.75}
@@ -341,7 +349,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .tb-meta-row.full{grid-column:1/-1}
 .tb-meta-k{color:var(--dim);flex:none;min-width:54px}
 .tb-meta-v{color:#eef2f7;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
-.tb-meta-v.author{color:#f5a623}
+.author-link{background:none;border:0;padding:0;margin:0;color:#f5a623;font:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0;text-align:left;text-decoration:none}
+.author-link:hover{color:#ffd23c;text-decoration:underline}
+.author-link .ext-ico{font-size:.82em;opacity:.82;flex:none}
 .tb-meta-v img.tb-flag{height:14px;width:auto;max-width:24px;object-fit:contain;border:1px solid rgba(255,255,255,.22);flex:none}
 .tb-desc{font-size:12.5px;line-height:1.52;color:#bfc5cf;white-space:pre-line}
 .tb-right{min-height:0;min-width:0;display:flex;flex-direction:column;padding:12px 16px;background:#090a0d}
@@ -628,6 +638,10 @@ a,code{color:#ffd23c}
 .gt-sr-node .bnm{font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:rgba(235,240,248,.88);text-shadow:0 2px 6px rgba(0,0,0,.95);margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gt-sr-node:hover .bnm{color:#ffd23c}
 .gt-sr-node .bcnt{font-size:10.5px;color:rgba(205,214,228,.7);text-shadow:0 1px 4px rgba(0,0,0,.95)}
+.gt-sr-node.nation-pop .logo svg{width:92px;height:74px;filter:drop-shadow(0 6px 16px rgba(0,0,0,.85));transition:transform .18s}
+.gt-sr-node.nation-pop:hover .logo svg{transform:scale(1.08)}
+.gt-sr-node.nation-pop .bnm{color:#ffe47a}
+.gt-sr-node.nation-pop:hover .bnm{color:#fff}
 
 .gt-show{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .gt-stage{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(320px,1fr);gap:24px;padding:18px 28px 14px;max-width:1520px;width:100%;margin:0 auto;overflow:auto}
@@ -665,7 +679,8 @@ a,code{color:#ffd23c}
 .cm-det-vis .gt-3d-btn.on{background:#ffd23c;border-color:#ffd23c;color:#111}
 .cm-det-vis .gt-skin-pill{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.76);border:1px solid rgba(255,255,255,.22);padding:2px 8px;font-size:11px;color:#e8edf5;z-index:3;pointer-events:none;max-width:58%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cm-det-vis .gt-3d-hint{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.64);border:1px solid rgba(255,255,255,.16);padding:2px 7px;font-size:9.5px;color:var(--dim);z-index:3;pointer-events:none}
-.cm-det-vis .gt-3d-playpause{position:absolute;right:8px;bottom:32px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;padding:0;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.32);color:#e8edf5;font-size:10px;line-height:1;cursor:pointer;backdrop-filter:blur(4px);transition:border-color .12s,color .12s,background .12s}
+.cm-det-vis .gt-3d-spin-ctrl{position:absolute;right:8px;bottom:32px;z-index:4;display:inline-flex;align-items:center;gap:4px}
+.cm-det-vis .gt-3d-playpause{display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;padding:0;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.32);color:#e8edf5;font-size:11px;line-height:1;cursor:pointer;backdrop-filter:blur(4px);transition:border-color .12s,color .12s,background .12s}
 .cm-det-vis .gt-3d-playpause:hover{border-color:#ffd23c;color:#ffd23c}
 .cm-det-vis .gt-3d-playpause.paused{background:#ffd23c;border-color:#ffd23c;color:#111}
 .cm-det-vis .qr-nav{width:26px;height:44px;font-size:18px}
@@ -722,7 +737,8 @@ a,code{color:#ffd23c}
 .su-new-bar input{flex:1;min-width:160px;padding:7px 10px;font-size:13px}
 .su-new-bar .btn,.su-new-bar .btn.ghost{padding:7px 14px;font-size:11.5px;clip-path:none}
 .gt-visual .gt-3d-hint{position:absolute;right:14px;bottom:12px;background:rgba(0,0,0,.64);border:1px solid rgba(255,255,255,.18);padding:3px 9px;font-size:10.5px;letter-spacing:.06em;color:var(--dim);z-index:3;pointer-events:none}
-.gt-visual .gt-3d-playpause{position:absolute;right:14px;bottom:42px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:30px;height:26px;padding:0;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.32);color:#e8edf5;font-size:11px;line-height:1;cursor:pointer;backdrop-filter:blur(4px);transition:border-color .12s,color .12s,background .12s}
+.gt-visual .gt-3d-spin-ctrl{position:absolute;right:14px;bottom:42px;z-index:4;display:inline-flex;align-items:center;gap:5px}
+.gt-visual .gt-3d-playpause{display:inline-flex;align-items:center;justify-content:center;width:30px;height:26px;padding:0;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.32);color:#e8edf5;font-size:12px;line-height:1;cursor:pointer;backdrop-filter:blur(4px);transition:border-color .12s,color .12s,background .12s}
 .gt-visual .gt-3d-playpause:hover{border-color:#ffd23c;color:#ffd23c}
 .gt-visual .gt-3d-playpause.paused{background:#ffd23c;border-color:#ffd23c;color:#111}
 .gt-skin-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:4;width:42px;height:68px;background:rgba(8,10,14,.62);border:1px solid rgba(255,255,255,.28);color:#fff;font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px);transition:background .12s,border-color .12s,color .12s,opacity .12s}
@@ -940,9 +956,16 @@ a,code{color:#ffd23c}
 .qr-more-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;background:none;border:0;color:#eef2f7;padding:8px 14px;text-align:left;font-size:14px;cursor:pointer}
 .qr-more-item:hover{background:rgba(255,210,60,.16);color:#ffd23c}
 .qr-more-item.on{background:rgba(255,45,106,.18);color:#fff;font-weight:600;border-left:3px solid #ff2d6a;padding-left:11px}
-.qr-mode-banner{padding:10px 12px;background:rgba(255,210,60,.07);border:1px solid rgba(255,210,60,.3);margin-bottom:4px}
-.qr-mode-banner b{display:block;font-size:14px;color:#ffd23c;margin-bottom:2px}
-.qr-mode-banner p{margin:0;font-size:12px;color:#cfd4dc;line-height:1.4}
+.qr-mode-banner{padding:9px 12px;background:rgba(255,210,60,.06);border:1px dashed rgba(255,210,60,.36);margin-bottom:2px}
+.qr-mode-banner b{display:block;font-size:13.5px;color:#ffd23c;margin-bottom:3px}
+.qr-mode-banner .qr-mb-txt{font-size:12px;color:#cfd4dc;line-height:1.45;white-space:pre-line;max-height:132px;overflow-y:auto}
+.qr-mode-banner .qr-mb-txt p{margin:0 0 6px}
+.qr-mode-banner .qr-mb-txt p:last-child{margin-bottom:0}
+.qr-cm-sec{display:flex;flex-direction:column;gap:8px}
+.qr-cm-sec-h{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#ffd23c;margin-top:4px;padding-bottom:3px;border-bottom:1px solid rgba(255,255,255,.12)}
+.qr-cm-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;align-items:center}
+@media(max-width:760px){.qr-cm-grid{grid-template-columns:1fr}}
+.qr-chk.disabled{opacity:.42;pointer-events:none}
 .qr-center-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px;align-content:start}
 @media(max-width:760px){.qr-center-grid{grid-template-columns:1fr}}
 .qr-center-grid .full{grid-column:1/-1}
@@ -1488,6 +1511,11 @@ const I18N = {
     qr_start_pos_rnd_ai_tip: "Randomize all opponent cars on the grid while keeping your chosen starting position",
     qr_lay_prev_tip: "Previous layout",
     qr_lay_next_tip: "Next layout",
+    qr_track_skin_default: "Track skin: Default",
+    qr_track_skin_none: "Track skin: Default (none)",
+    qr_track_skin_tip: "Select active track skin (Content Manager / CSP)",
+    qr_cm_file_default: "Default (none)",
+    qr_cm_cars_lbl: "Cars",
     qr_change_short: "Change",
     qr_track_grip_lbl: "Track surface",
     qr_grip_auto: "Auto (race.ini)",
@@ -1558,10 +1586,12 @@ const I18N = {
     showroom_loading: "Loading 3D…",
     showroom_hint: "Drag to orbit · Scroll to zoom · Double-click to reset",
     showroom_fallback: "2D preview (encrypted or unavailable 3D)",
+    showroom_encrypted_2d_hint: "Automatic 2D preview (encrypted 3D model)",
     showroom_btn_3d: "3D",
     showroom_btn_2d: "2D",
     showroom_pause_btn: "Pause",
     showroom_play_btn: "Play",
+    showroom_reverse_spin: "Reverse rotation direction",
     showroom_preset_studio: "Studio",
     showroom_preset_redux: "Redux",
     showroom_preset_neon: "Neon",
@@ -1733,6 +1763,10 @@ const I18N = {
     garage_back_to_country: "‹ Back to {country}",
     garage_country_unknown: "Unknown",
     garage_country_showroom: "{country} Showroom",
+    garage_nation_popular: "Popular in Nation",
+    garage_nation_popular_sub: "Popular everyday cars on the streets of {country}",
+    ctx_nation_pop_add: "Add to Popular in Nation ({country})",
+    ctx_nation_pop_rem: "Remove from Popular in Nation ({country})",
     garage_brands_cars_cnt: "{b} brand(s) · {c} car(s)",
     garage_style_h: "Garage layout style",
     garage_style_sub: "Choose whether the Garage opens listing all Brands directly or grouped by Country Showrooms (Gran Turismo style).",
@@ -2169,6 +2203,11 @@ const I18N = {
     qr_start_pos_rnd_ai_tip: "Randomiza todos os adversários no grid, mas mantém a posição de largada que você escolher para o seu carro",
     qr_lay_prev_tip: "Traçado anterior",
     qr_lay_next_tip: "Próximo traçado",
+    qr_track_skin_default: "Skin da pista: Padrão",
+    qr_track_skin_none: "Skin da pista: Padrão (nenhuma)",
+    qr_track_skin_tip: "Escolher skin da pista ativa (Content Manager / CSP)",
+    qr_cm_file_default: "Padrão (nenhum)",
+    qr_cm_cars_lbl: "Carros",
     qr_change_short: "Trocar",
     qr_track_grip_lbl: "Pista / Aderência",
     qr_grip_auto: "Auto (race.ini)",
@@ -2239,10 +2278,12 @@ const I18N = {
     showroom_loading: "Carregando 3D…",
     showroom_hint: "Arraste para girar · Scroll para zoom · Duplo clique reseta",
     showroom_fallback: "Prévia 2D (3D criptografado ou indisponível)",
+    showroom_encrypted_2d_hint: "Visualização 2D automática (modelo 3D criptografado)",
     showroom_btn_3d: "3D",
     showroom_btn_2d: "2D",
     showroom_pause_btn: "Pausar",
     showroom_play_btn: "Girar",
+    showroom_reverse_spin: "Inverter sentido da rotação",
     showroom_preset_studio: "Estúdio",
     showroom_preset_redux: "Redux",
     showroom_preset_neon: "Neon",
@@ -2414,6 +2455,10 @@ const I18N = {
     garage_back_to_country: "‹ Voltar para {country}",
     garage_country_unknown: "Desconhecidas",
     garage_country_showroom: "Showroom — {country}",
+    garage_nation_popular: "Populares da Nação",
+    garage_nation_popular_sub: "Carros populares nas ruas — {country}",
+    ctx_nation_pop_add: "Adicionar a Populares da Nação ({country})",
+    ctx_nation_pop_rem: "Remover de Populares da Nação ({country})",
     garage_brands_cars_cnt: "{b} marca(s) · {c} carro(s)",
     garage_style_h: "Estilo da Garagem",
     garage_style_sub: "Escolha se a Garagem abre listando todas as Marcas direto ou organizada em Showrooms por País (estilo Gran Turismo).",
@@ -3269,9 +3314,61 @@ function syncUpdateBadge() {
   }
 }
 
+function isSafeReleaseImgUrl(u) {
+  return /^https:\/\/(github\.com\/user-attachments\/|user-images\.githubusercontent\.com\/|raw\.githubusercontent\.com\/|private-user-images\.githubusercontent\.com\/|camo\.githubusercontent\.com\/)/i.test(u || "");
+}
+
+function renderReleaseNotesHtml(raw) {
+  const txt = String(raw || "").replace(/\r\n/g, "\n").trim();
+  if (!txt) return "";
+  const fmtInline = (line) => {
+    let s = esc(line);
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    return s;
+  };
+  const out = [];
+  let inUl = false;
+  const closeUl = () => { if (inUl) { out.push("</ul>"); inUl = false; } };
+  for (const rawLine of txt.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) { closeUl(); continue; }
+    // GitHub pasted HTML <img ... src="https://...">
+    const imgTag = line.match(/^<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*\/?>$/i);
+    if (imgTag && isSafeReleaseImgUrl(imgTag[1])) {
+      closeUl();
+      out.push(`<img class="upd-note-img" src="${esc(imgTag[1])}" loading="lazy" onclick="this.classList.toggle('zoomed')" alt="">`);
+      continue;
+    }
+    // Markdown image ![alt](https://...)
+    const mdImg = line.match(/^!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)$/);
+    if (mdImg && isSafeReleaseImgUrl(mdImg[2])) {
+      closeUl();
+      out.push(`<img class="upd-note-img" src="${esc(mdImg[2])}" loading="lazy" onclick="this.classList.toggle('zoomed')" alt="${esc(mdImg[1])}">`);
+      continue;
+    }
+    const h = line.match(/^#{1,4}\s+(.+)$/);
+    if (h) {
+      closeUl();
+      out.push(`<h4>${fmtInline(h[1])}</h4>`);
+      continue;
+    }
+    const li = line.match(/^[-*]\s+(.+)$/);
+    if (li) {
+      if (!inUl) { out.push("<ul>"); inUl = true; }
+      out.push(`<li>${fmtInline(li[1])}</li>`);
+      continue;
+    }
+    closeUl();
+    out.push(`<p>${fmtInline(line)}</p>`);
+  }
+  closeUl();
+  return out.join("");
+}
+
 function updateBoxInnerHtml() {
   const u = UPD || {};
-  const cur = u.current_version || "0.789";
+  const cur = u.current_version || "0.796";
   const latest = u.latest_version || "";
   const st = u.state || "idle";
   const busy = st === "checking" || st === "downloading" || st === "extracting" || st === "applying";
@@ -3285,8 +3382,9 @@ function updateBoxInnerHtml() {
   else if (st === "error") { stCls = "err"; stTxt = u.error || "Update check failed"; }
 
   const canAuto = !!(u.available && u.download_url);
-  const notesHtml = u.available && u.notes
-    ? `<details class="upd-notes"><summary>${esc(t("upd_notes_toggle"))}</summary><pre>${esc(u.notes)}</pre></details>`
+  const notesBody = u.notes ? renderReleaseNotesHtml(u.notes) : "";
+  const notesHtml = notesBody
+    ? `<details class="upd-notes" ${u.available ? "open" : ""}><summary>${esc(t("upd_notes_toggle"))}${latest ? ` (v${esc(latest.replace(",", "."))})` : ""}</summary><div class="upd-notes-body">${notesBody}</div></details>`
     : "";
   return `<div class="upd-head"><label>${esc(t("upd_h"))}</label><span class="upd-ver">v${esc(cur)}</span></div>
     <div class="upd-st ${stCls}">${esc(stTxt)}</div>
@@ -3891,7 +3989,12 @@ function tbDetHtml() {
       <div class="tb-meta-row"><span class="tb-meta-k">${esc(t("tb_country"))}:</span><span class="tb-meta-v">${esc(displayCountry(tr.country))}${flagImg}</span></div>
       <div class="tb-meta-row"><span class="tb-meta-k">${esc(t("tb_year"))}:</span><span class="tb-meta-v">${tr.year ? esc(String(tr.year)) : "—"}</span></div>
       <div class="tb-meta-row"><span class="tb-meta-k">${esc(t("tb_city"))}:</span><span class="tb-meta-v">${tr.city ? esc(tr.city) : "—"}</span></div>
-      <div class="tb-meta-row"><span class="tb-meta-k">${esc(t("tb_author"))}:</span><span class="tb-meta-v author">${tr.author ? esc(tr.author) : "—"}</span></div>
+      <div class="tb-meta-row"><span class="tb-meta-k">${esc(t("tb_author"))}:</span><span class="tb-meta-v author">${(() => {
+        const aUrl = (lay && lay.url) || tr.url || "";
+        const aName = tr.author || (aUrl ? aUrl.replace(/^https?:\/\/(www\.)?/i, "") : "");
+        if (aUrl) return `<button type="button" class="author-link" data-open-url="${esc(aUrl)}" title="${esc(aUrl)}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(aName)}</span><span class="ext-ico">↗</span></button>`;
+        return aName ? esc(aName) : "—";
+      })()}</span></div>
       <div class="tb-meta-row full"><span class="tb-meta-k">${esc(t("tb_specs"))}:</span><span class="tb-meta-v">${specs.length ? esc(specs.join(", ")) : "—"}</span></div>
     </div>
     <div class="tb-desc">${desc ? esc(desc) : `<span class="dim">${esc(t("tb_no_desc"))}</span>`}</div>`;
@@ -4088,8 +4191,18 @@ function cbPoolForMode() {
 function cbHasSidebar() {
   return cb && ["brands", "countries", "pinned", "classes", "tags"].includes(cb.mode);
 }
+function carBrandsOf(c) {
+  const primary = (c && c.brand) || t("other_brand");
+  const extras = (c && Array.isArray(c.extra_brands)) ? c.extra_brands : [];
+  if (!extras.length) return [primary];
+  const out = [primary];
+  for (const eb of extras) {
+    if (eb && eb !== primary && !out.includes(eb)) out.push(eb);
+  }
+  return out;
+}
 function cbKeys(c, bCountryMap) {
-  if (cb.mode === "brands") return [c.brand || t("other_brand")];
+  if (cb.mode === "brands") return carBrandsOf(c);
   if (cb.mode === "countries") {
     const b = c.brand || t("other_brand");
     return [(bCountryMap && bCountryMap.get(b)) || "Unknown"];
@@ -4109,8 +4222,11 @@ function hasCustomBrandIcon(brand) {
 function badgeScore(c, brand) {
   if (!c.badge_ok) return -1;
   let s = 10;
-  const rawEq = (c.raw_brand || "").trim().toLowerCase() === (brand || "").trim().toLowerCase();
+  const rb = (c.raw_brand || "").trim().toLowerCase();
+  const bl = (brand || "").trim().toLowerCase();
+  const rawEq = rb === bl || (bl === "urd" && (rb === "united racing design" || rb === "unitedracingdesign"));
   if (rawEq) s += 50;
+  if ((c.brand || "").trim().toLowerCase() === bl && (!Array.isArray(c.extra_brands) || !c.extra_brands.length)) s += 20;
   const auth = (c.author || "").trim().toLowerCase();
   if (auth.includes("kunos")) s += 80;
   if (c.id.startsWith("ks_")) s += 30;
@@ -4176,7 +4292,7 @@ function cbFiltered() {
     }
   }
   if (q) {
-    pool = pool.filter((c) => `${c.name} ${c.id} ${c.brand} ${c.raw_brand || ""} ${c.class} ${c.author || ""} ${(c.tags || []).join(" ")}`.toLowerCase().includes(q));
+    pool = pool.filter((c) => `${c.name} ${c.id} ${c.brand} ${(c.extra_brands || []).join(" ")} ${c.raw_brand || ""} ${c.class} ${c.author || ""} ${(c.tags || []).join(" ")}`.toLowerCase().includes(q));
   }
   return garageSortCars(pool);
 }
@@ -4779,7 +4895,19 @@ function isCarHidden(c) {
 }
 
 function isCarForced2d(carId) {
-  return !!(S && Array.isArray(S.force_2d_cars) && S.force_2d_cars.includes(carId));
+  if (!carId) return false;
+  if (S && Array.isArray(S.force_2d_cars) && S.force_2d_cars.includes(carId)) return true;
+  if (S && Array.isArray(S.force_3d_cars) && S.force_3d_cars.includes(carId)) return false;
+  const c = (cat.cars || []).find((x) => x.id === carId);
+  return !!(c && c.is_encrypted);
+}
+
+function isCarAutoEncrypted2d(carId) {
+  if (!carId) return false;
+  if (S && Array.isArray(S.force_2d_cars) && S.force_2d_cars.includes(carId)) return false;
+  if (S && Array.isArray(S.force_3d_cars) && S.force_3d_cars.includes(carId)) return false;
+  const c = (cat.cars || []).find((x) => x.id === carId);
+  return !!(c && c.is_encrypted);
 }
 
 function primarySkinOf(c) {
@@ -4803,11 +4931,13 @@ function garageHiddenCars() {
 function garageBrandCountryMap() {
   const byBrand = new Map();
   for (const c of garageVisibleCars()) {
-    const b = c.brand || t("other_brand");
-    let counts = byBrand.get(b);
-    if (!counts) { counts = new Map(); byBrand.set(b, counts); }
-    if (!isUnknownBrandCountry(c.country)) {
-      counts.set(c.country, (counts.get(c.country) || 0) + 1);
+    for (const b of carBrandsOf(c)) {
+      let counts = byBrand.get(b);
+      if (!counts) { counts = new Map(); byBrand.set(b, counts); }
+      // Only let primary-brand cars dictate a manufacturer's country so studio extras stay clean
+      if (b === (c.brand || t("other_brand")) && !isUnknownBrandCountry(c.country)) {
+        counts.set(c.country, (counts.get(c.country) || 0) + 1);
+      }
     }
   }
   const res = new Map();
@@ -4821,6 +4951,136 @@ function garageBrandCountryMap() {
   return res;
 }
 
+const NATION_POPULAR_KEY = "__nation_popular__";
+const NATION_POPULAR_COUNTRIES = ["Brazil"];
+
+function nationPopularSupported(country) {
+  return NATION_POPULAR_COUNTRIES.includes(country);
+}
+
+const _npNorm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const _NP_RACE_EX = /\b(gt1|gt2|gt3|gt4|gt300|gt500|gtp|lmp\d?|lmh|f1|formula|wrc|r5|rally\d?|rx|rallycross|tcr|wtcc|wtcr|btcc|dtm|stcc|etcc|jtc|lms|trophy|hillclimb|hill\s*climb|pikes\s*peak|time\s*attack|copa\s*marcas|copa\s*onix|copa\s*oxix|turismo|nardo|dekon|twincup|super\s*cup|kit\s*car|s1600|s2000|trackday|stock\s*car|nascar|indy|clio\s*cup|megane\s*cup|polo\s*cup|golf\s*cup|scirocco\s*cup|swift\s*cup|fiesta\s*cup|a4\s*b5\s*st)\b/i;
+
+function isBrazilPopularAuto(c) {
+  if (!c) return false;
+  const brand = _npNorm(c.brand || c.raw_brand);
+  const name = _npNorm(c.name);
+  const id = _npNorm(c.id).replace(/_/g, " ");
+  const txt = `${brand} ${name} ${id}`;
+  if (_NP_RACE_EX.test(txt)) return false;
+
+  if (/\bchevrolet\b|\bgm\b/.test(brand)) {
+    if (/\b(corvair|camaro|corvette|impala|chevelle|nova|el\s*camino|bel\s*air|ss\s*nascar)\b/.test(txt)) return false;
+    return /\b(opala|caravan|comodoro|diplomata|chevette|monza|kadett|kadete|omega|corsa|celta|onix|prisma|astra|vectra|cruze|s10|s-10|montana|tracker|spin|cobalt|agile|meriva|zafira|blazer|d20|d-20|veraneio|marajo|classic)\b/.test(txt);
+  }
+  if (/\bvolkswagen\b|\bvw\b/.test(brand)) {
+    if (/\b(beetle|new\s*beetle|karmann|touareg|phaeton|arteon|corrado)\b/.test(txt) && !/\bfusca\b/.test(txt)) return false;
+    return /\b(gol|saveiro|fusca|kombi|brasilia|passat|jetta|polo|golf|virtus|scirocco|voyage|parati|santana|quantum|fox|crossfox|spacefox|nivus|t-cross|tcross|taos|amarok|bora|sp2)\b/.test(txt)
+      || /\bup!\b|\bvw\s+up\b|\bvolkswagen\s+up\b/.test(txt);
+  }
+  if (/\bfiat\b/.test(brand)) {
+    if (/\b(vento|hipole|126p?|805|coupe|abarth\s*500\s*assetto|500\s*assetto|x1\/9|barchetta|dino|131\s*abarth)\b/.test(txt)) return false;
+    return /\b(uno|palio|tipo|125\s*multicarga|multicarga|mobi|argo|cronos|strada|toro|punto|bravo|stilo|siena|marea|tempra|elba|premio|fiorino|147|pulse|fastback|idea|linea|doblo)\b/.test(txt);
+  }
+  if (/\bhonda\b/.test(brand)) {
+    if (/\b(nsx|s2000|s660|s800|integra|prelude|crx|cr-x|cr-z|beat|hsv|ra\d+)\b/.test(txt)) return false;
+    return /\b(civic|fit|city|hr-v|hrv|cr-v|crv|accord|wr-v|wrv)\b/.test(txt);
+  }
+  if (/\btoyota\b/.test(brand)) {
+    if (/\b(ae86|levin|trueno|supra|celica|mr2|chaser|cresta|mark\s*ii|soarer|aristo|altezza|gt86|gr86|86|eagle|ts0\d0|prius)\b/.test(txt)) return false;
+    return /\b(corolla|hilux|sw4|etios|yaris|fielder|rav4|bandeirante|camry)\b/.test(txt);
+  }
+  if (/\bhyundai\b/.test(brand)) {
+    if (/\b(i20|genesis|tiburon|n\s*vision|rm\d+)\b/.test(txt)) return false;
+    return /\b(hb20|azera|i30|sonata|elantra|creta|tucson|ix35|santa\s*fe|veloster)\b/.test(txt);
+  }
+  if (/\brenault\b/.test(brand)) {
+    if (/\b(r5\s*turbo|5\s*turbo|alpine|r\.?s\.?\s*01|spider|espace\s*f1|clio\s*rs\s*cup)\b/.test(txt)) return false;
+    return /\b(clio|sandero|logan|kwid|duster|oroch|megane|fluence|captur|scenic|twingo|kangoo|kardian|symbol)\b/.test(txt);
+  }
+  if (/\baudi\b/.test(brand)) {
+    if (/\b(quattro\s*s1|sport\s*quattro|r8|r10|r15|r18|tt|rs6|rs7|rs5|rs4|rs2|s4|s5|s6|s7|s8|a5|a6|a7|a8|e-tron|v8)\b/.test(txt)) return false;
+    return /\b(a1|s1|a3|s3|rs3|a4|q3)\b/.test(txt);
+  }
+  if (/\bford\b/.test(brand)) {
+    if (/\b(gt40|mustang|shelby|cobra|rs200|capri|sierra|mondeo|falcon|bronco|f-150|raptor|transit|escort\s*rs1600|escort\s*mk1|escort\s*mk2)\b/.test(txt)) return false;
+    return /\b(ka|fiesta|focus|escort|corcel|del\s*rey|belina|pampa|ecosport|fusion|ranger|f-1000|f1000|f-250|f250|verona|versailles)\b/.test(txt);
+  }
+  if (/\bpeugeot\b/.test(brand)) {
+    if (/\b(t16|905|908|9x8|205|405|rcz|oxygene)\b/.test(txt)) return false;
+    return /\b(206|207|208|306|307|308|408|2008|3008)\b/.test(txt);
+  }
+  if (/\bcitroen\b/.test(brand)) {
+    if (/\b(gt\s*by|bx|cx|ds\s*21|2cv|sm|saxo|c-elysee)\b/.test(txt)) return false;
+    return /\b(c3|c4|xsara|picasso|ds3)\b/.test(txt);
+  }
+  if (/\bnissan\b/.test(brand)) {
+    if (/\b(gt-?r|skyline|silvia|fairlady|350z|370z|300zx|240sx|180sx|200sx|stagea|laurel|cefiro|r390|r89|r90|r92)\b/.test(txt)) return false;
+    return /\b(march|versa|kicks|sentra|frontier|tiida|livina)\b/.test(txt);
+  }
+  if (/\bjeep\b/.test(brand)) {
+    return /\b(renegade|compass|commander|wrangler)\b/.test(txt);
+  }
+  if (/\bkia\b/.test(brand)) {
+    return /\b(cerato|picanto|soul|sportage|sorento)\b/.test(txt);
+  }
+  if (/\bmitsubishi\b/.test(brand)) {
+    if (/\b(evo|evolution|3000gt|gto|fto|starion|galant|eclipse(?!\s*cross))\b/.test(txt)) return false;
+    return /\b(l200|triton|pajero|asx|outlander|eclipse\s*cross)\b/.test(txt);
+  }
+  if (/\bsuzuki\b/.test(brand)) {
+    if (/\b(escudo|cappuccino|alto|hayabusa|gsx)\b/.test(txt)) return false;
+    return /\b(jimny|vitara|grand\s*vitara|swift)\b/.test(txt);
+  }
+  return false;
+}
+
+function isNationPopularCar(c, country) {
+  if (!c || !country) return false;
+  const rem = (S && S.nation_popular_remove && S.nation_popular_remove[country]) || [];
+  if (rem.includes(c.id)) return false;
+  const add = (S && S.nation_popular_add && S.nation_popular_add[country]) || [];
+  if (add.includes(c.id)) return true;
+  if (country === "Brazil") return isBrazilPopularAuto(c);
+  return false;
+}
+
+function nationPopularCars(country, withSearch) {
+  if (!nationPopularSupported(country)) return [];
+  const q = withSearch ? G.search.trim().toLowerCase() : "";
+  const popLbl = t("garage_nation_popular").toLowerCase();
+  const ctLbl = displayBrandCountry(country).toLowerCase();
+  return garageVisibleCars().filter((c) => {
+    if (!isNationPopularCar(c, country)) return false;
+    if (q && !(popLbl + " " + ctLbl + " " + c.name + " " + c.id + " " + (c.brand || "") + " " + (c.raw_brand || "")).toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function nationPopularLogoSvg(country) {
+  if (country === "Brazil") {
+    return `<svg viewBox="0 0 110 88" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient id="npGold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#ffe78a"/>
+          <stop offset="50%" stop-color="#ffd23c"/>
+          <stop offset="100%" stop-color="#b88412"/>
+        </linearGradient>
+        <linearGradient id="npGrn" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#00a859"/>
+          <stop offset="100%" stop-color="#006d38"/>
+        </linearGradient>
+      </defs>
+      <path d="M55 4 L99 18 L99 48 C99 67 80 79 55 85 C30 79 11 67 11 48 L11 18 Z" fill="url(#npGrn)" stroke="url(#npGold)" stroke-width="3.2"/>
+      <polygon points="55,15 90,44 55,73 20,44" fill="#ffdf00" opacity="0.96"/>
+      <circle cx="55" cy="44" r="17.5" fill="#002776"/>
+      <path d="M38.5 41.5 Q55 35 71.5 45.5" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
+      <polygon points="55,30 57.1,36.1 63.6,36.1 58.3,39.8 60.3,45.9 55,42.2 49.7,45.9 51.7,39.8 46.4,36.1 52.9,36.1" fill="#ffd23c" transform="translate(0,11) scale(0.68) translate(26,20)"/>
+    </svg>`;
+  }
+  return `<svg viewBox="0 0 110 88" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M55 4 L99 18 L99 48 C99 67 80 79 55 85 C30 79 11 67 11 48 L11 18 Z" fill="#1e2430" stroke="#ffd23c" stroke-width="3"/></svg>`;
+}
+
 function garageCountries() {
   const bMap = garageBrandCountryMap();
   const q = G.search.trim().toLowerCase();
@@ -4831,9 +5091,19 @@ function garageCountries() {
     const ctLabel = displayBrandCountry(ct);
     if (q && !(ct + " " + ctLabel + " " + b + " " + c.name + " " + c.id).toLowerCase().includes(q)) continue;
     let e = m.get(ct);
-    if (!e) { e = { brands: new Set(), cars: 0 }; m.set(ct, e); }
+    if (!e) { e = { brands: new Set(), cars: 0, ids: new Set() }; m.set(ct, e); }
     e.brands.add(b);
-    e.cars++;
+    if (!e.ids.has(c.id)) { e.ids.add(c.id); e.cars++; }
+  }
+  for (const ct of NATION_POPULAR_COUNTRIES) {
+    const popList = nationPopularCars(ct, !!q);
+    if (!popList.length) continue;
+    let e = m.get(ct);
+    if (!e) { e = { brands: new Set(), cars: 0, ids: new Set() }; m.set(ct, e); }
+    e.brands.add(t("garage_nation_popular"));
+    for (const c of popList) {
+      if (!e.ids.has(c.id)) { e.ids.add(c.id); e.cars++; }
+    }
   }
   return [...m.entries()].sort((a, b) => {
     const ua = isUnknownBrandCountry(a[0]) ? 1 : 0, ub = isUnknownBrandCountry(b[0]) ? 1 : 0;
@@ -4847,14 +5117,15 @@ function garageBrands(onlyCountry) {
   const m = new Map();
   const q = G.search.trim().toLowerCase();
   for (const c of garageVisibleCars()) {
-    const b = c.brand || t("other_brand");
-    if (onlyCountry !== undefined && (bMap.get(b) || "Unknown") !== onlyCountry) continue;
-    if (q && !(b + " " + c.name + " " + (c.raw_brand || "") + " " + c.id).toLowerCase().includes(q)) continue;
-    const e = m.get(b) || { count: 0, firstId: c.id, bestScore: -999 };
-    e.count++;
-    const sc = badgeScore(c, b);
-    if (sc > e.bestScore) { e.bestScore = sc; e.firstId = c.id; }
-    m.set(b, e);
+    for (const b of carBrandsOf(c)) {
+      if (onlyCountry !== undefined && (bMap.get(b) || "Unknown") !== onlyCountry) continue;
+      if (q && !(b + " " + c.name + " " + (c.raw_brand || "") + " " + (c.extra_brands || []).join(" ") + " " + c.id).toLowerCase().includes(q)) continue;
+      const e = m.get(b) || { count: 0, firstId: c.id, bestScore: -999 };
+      e.count++;
+      const sc = badgeScore(c, b);
+      if (sc > e.bestScore) { e.bestScore = sc; e.firstId = c.id; }
+      m.set(b, e);
+    }
   }
   return [...m.entries()].sort((a, b) => cmCmp(a[0], b[0]));
 }
@@ -4906,10 +5177,14 @@ function garageFilteredCars() {
   }
   const pool = G.mode === "hidden" ? garageHiddenCars() : garageVisibleCars();
   const filtered = pool.filter((c) => {
-    if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null && (c.brand || t("other_brand")) !== G.brand) return false;
+    if (G.mode === "countries" && G.brand === NATION_POPULAR_KEY && G.country !== null) {
+      if (!isNationPopularCar(c, G.country)) return false;
+    } else if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null && !carBrandsOf(c).includes(G.brand)) {
+      return false;
+    }
     if (G.mode === "classes" && G.cls !== null && (c.class || "–") !== G.cls) return false;
     if (G.mode === "favorites" && !favs.has(c.id)) return false;
-    if (q && !(c.name + " " + c.id + " " + c.brand + " " + (c.raw_brand || "") + " " + c.class + " " + (c.raw_class || "")).toLowerCase().includes(q)) return false;
+    if (q && !(c.name + " " + c.id + " " + c.brand + " " + (c.extra_brands || []).join(" ") + " " + (c.raw_brand || "") + " " + c.class + " " + (c.raw_class || "")).toLowerCase().includes(q)) return false;
     return true;
   });
   return garageSortCars(filtered);
@@ -5443,14 +5718,26 @@ function garageScreen() {
     const brands = garageBrands(G.country);
     const unk = isUnknownBrandCountry(G.country);
     const label = displayBrandCountry(G.country);
-    const totalCars = brands.reduce((sum, [, info]) => sum + info.count, 0);
+    const popSupported = nationPopularSupported(G.country);
+    const popCars = popSupported ? nationPopularCars(G.country, true) : [];
+    const showPopTile = popSupported && (popCars.length > 0 || !G.search.trim());
+    const popTileHtml = showPopTile ? `
+          <button type="button" class="gt-sr-node nation-pop" data-gtbrand="${NATION_POPULAR_KEY}" data-gt-label="${esc(t("garage_nation_popular"))}" data-gt-tip="${esc(t("garage_nation_popular_sub", { country: label }))} · ${esc(t("garage_cars_count", { n: popCars.length }))}">
+            <div class="logo has">${nationPopularLogoSvg(G.country)}</div>
+            <div class="gt-car3d-slot" data-gt3d-tex="${esc(G.country)}"></div>
+            <span class="bnm">${esc(t("garage_nation_popular"))}</span>
+            <span class="bcnt">${esc(t("garage_cars_count", { n: popCars.length }))}</span>
+            <span class="gt-map-arrow"></span>
+          </button>` : "";
+    const totalCars = brands.reduce((sum, [, info]) => sum + info.count, 0) + (showPopTile ? popCars.length : 0);
+    const totalGroups = brands.length + (showPopTile ? 1 : 0);
     return `<div class="gt-wrap">${top}<div class="gt-map-wrap" id="gt-map-wrap">
       ${gtMapSvgBg(true)}
       <div class="gt-map-scroll" id="gt-body">
         <div class="gt-sr-head">
           ${!unk ? `<img src="${flagUrl(G.country)}" onerror="this.remove()">` : ""}
           <h2>${esc(t("garage_country_showroom", { country: label }))}</h2>
-          <span class="sub" style="margin-left:auto">${esc(t("garage_brands_cars_cnt", { b: brands.length, c: totalCars }))}</span>
+          <span class="sub" style="margin-left:auto">${esc(t("garage_brands_cars_cnt", { b: totalGroups, c: totalCars }))}</span>
         </div>
         <div class="gt-sr-grid">${brands.map(([b, info]) => `
           <button type="button" class="gt-sr-node" data-gtbrand="${esc(b)}" data-ctx-brand="${esc(b)}" data-gt-tip="${esc(t("garage_cars_count", { n: info.count }))}">
@@ -5459,7 +5746,7 @@ function garageScreen() {
             <span class="bnm">${esc(b)}</span>
             <span class="bcnt">${esc(t("garage_cars_count", { n: info.count }))}</span>
             <span class="gt-map-arrow"></span>
-          </button>`).join("") || `<div class="sub">${esc(t("garage_no_match"))}</div>`}</div>
+          </button>`).join("")}${popTileHtml || (!brands.length ? `<div class="sub">${esc(t("garage_no_match"))}</div>` : "")}</div>
       </div>
       <div class="gt-map-ticker" id="gt-map-ticker"><span class="desc">${esc(t("gt_sr_hint"))}</span></div>
     </div></div>`;
@@ -5559,8 +5846,17 @@ function garageScreen() {
   const starBar = `<div class="gt-rate-row" title="${esc(t("ctx_rate"))}">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="gt-star-btn ${n <= rating ? "on" : ""}" data-rate-car="${esc(sel.id)}" data-rate-val="${n}">★</button>`).join("")}</div>`;
 
   let brandBanner = "";
-  if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null) {
-    const brandCars = garageVisibleCars().filter((c) => (c.brand || t("other_brand")) === G.brand);
+  if (G.mode === "countries" && G.brand === NATION_POPULAR_KEY && G.country !== null) {
+    const ctLabel = displayBrandCountry(G.country);
+    brandBanner = `<div class="gt-brand-banner">
+      <img class="gt-bb-flag" src="${flagUrl(G.country)}" onerror="this.remove()">
+      <b class="gt-bb-name">${esc(t("garage_nation_popular"))}</b>
+      <span class="gt-bb-sep"></span>
+      <span class="gt-bb-country">${esc(ctLabel)}</span>
+      <span class="sub" style="margin-left:auto;font-variant-numeric:tabular-nums"><b style="color:#fff">${carIdx + 1}</b> / ${list.length}</span>
+    </div>`;
+  } else if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null) {
+    const brandCars = garageVisibleCars().filter((c) => carBrandsOf(c).includes(G.brand));
     let badgeCarId = sel.id, bestSc = -999;
     const countryCounts = new Map();
     for (const c of brandCars) {
@@ -5609,9 +5905,10 @@ function garageScreen() {
         <span class="gt-skin-pill">${esc(curSkin.name)}</span>
         ${use3d ? (() => {
           const pz = SHOWROOM.isPaused();
-          return `<button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="gt-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button>`;
+          const rv = SHOWROOM.getSpinDir() < 0;
+          return `<div class="gt-3d-spin-ctrl"><button type="button" class="gt-3d-playpause" id="gt-3d-spindir" data-sr-spindir="1" title="${esc(t("showroom_reverse_spin"))}">${rv ? "↺" : "↻"}</button><button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="gt-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button></div>`;
         })() : ""}
-        <span class="gt-3d-hint" id="gt-3d-hint">${esc(locked2d ? t("showroom_locked_2d_hint") : use3d ? t("showroom_loading") : t("garage_stage_2d"))}</span>
+        <span class="gt-3d-hint" id="gt-3d-hint">${esc(isCarAutoEncrypted2d(sel.id) ? t("showroom_encrypted_2d_hint") : locked2d ? t("showroom_locked_2d_hint") : use3d ? t("showroom_loading") : t("garage_stage_2d"))}</span>
       </div>
       <div class="gt-info" data-ctx-car="${esc(sel.id)}" data-ctx-skin="${esc(curSkin.id)}">
         <div>
@@ -5656,7 +5953,7 @@ function garageScreen() {
             const label = known ? translateCountry(ct) : "–";
             return `<div class="gt-meta-box" title="${esc(known ? label : "")}"><b>${known ? `<img class="gt-meta-flag" src="${flagUrl(ct)}" onerror="this.remove()">` : ""}<span class="gt-meta-txt">${esc(label)}</span></b><span>${esc(t("garage_country"))}</span></div>`;
           })()}
-          <div class="gt-meta-box" title="${esc(sel.author || "")}"><b><span class="gt-meta-txt">${sel.author ? esc(sel.author) : "–"}</span></b><span>${esc(t("garage_author"))}</span></div>
+          <div class="gt-meta-box" title="${esc(sel.url || sel.author || "")}"><b>${sel.url ? `<button type="button" class="author-link" data-open-url="${esc(sel.url)}" title="${esc(sel.url)}"><span class="gt-meta-txt">${esc(sel.author || sel.url.replace(/^https?:\/\/(www\.)?/i, ""))}</span><span class="ext-ico">↗</span></button>` : `<span class="gt-meta-txt">${sel.author ? esc(sel.author) : "–"}</span>`}</b><span>${esc(t("garage_author"))}</span></div>
         </div>
         <div class="gt-actions">
           <button class="btn" id="gt-race-this">${esc(G.pickMode ? t("garage_select_for_qr") : t("garage_race_this"))}</button>
@@ -5840,7 +6137,7 @@ function wireGarage() {
     mapWrap.querySelectorAll(".gt-sr-node").forEach((b) => {
       b.addEventListener("mouseenter", () => {
         const tk = $("#gt-map-ticker");
-        if (tk) tk.innerHTML = `<b>${esc(b.dataset.gtbrand || "")}</b><span class="desc">— ${esc(b.dataset.gtTip || "")}</span>`;
+        if (tk) tk.innerHTML = `<b>${esc(b.dataset.gtLabel || b.dataset.gtbrand || "")}</b><span class="desc">— ${esc(b.dataset.gtTip || "")}</span>`;
       });
     });
   } else {
@@ -5983,8 +6280,8 @@ function wireGarage() {
       cardW = Math.min(MAX_CARD_W, Math.max(MIN_CARD_W, Math.floor((viewW - (visCols - 1) * CARD_GAP) / visCols)));
       cardStep = cardW + CARD_GAP;
       if (rows === 2) {
-        rowCols = Math.max(visCols, Math.ceil(list.length / 2));
-        totalCols = Math.min(list.length, rowCols);
+        totalCols = Math.ceil(list.length / 2);
+        rowCols = totalCols;
       } else {
         rowCols = list.length;
         totalCols = list.length;
@@ -6019,8 +6316,9 @@ function wireGarage() {
       let html = "";
       if (rows === 2) {
         for (let col = startCol; col < endCol; col++) {
-          if (col < list.length) html += cardHtml(list[col], col, 0);
-          const idx2 = rowCols + col;
+          const idx1 = col * 2;
+          if (idx1 < list.length) html += cardHtml(list[idx1], col, 0);
+          const idx2 = col * 2 + 1;
           if (idx2 < list.length) html += cardHtml(list[idx2], col, 1);
         }
       } else {
@@ -6034,7 +6332,7 @@ function wireGarage() {
     const initViewW = computeStripCols();
     if (G.stripAutoScroll) {
       const idx = Math.max(0, list.findIndex((c) => c.id === G.carId));
-      const col = rows === 2 ? (idx < rowCols ? idx : idx - rowCols) : idx;
+      const col = rows === 2 ? Math.floor(idx / 2) : idx;
       const maxLeft = Math.max(0, totalCols * cardStep - CARD_GAP - initViewW);
       strip.scrollLeft = Math.max(0, Math.min(maxLeft, col * cardStep - (initViewW - cardW) / 2));
       G.stripScrollLeft = strip.scrollLeft;
@@ -6106,6 +6404,8 @@ function wireGarage() {
   });
   const ppBtn = $("#gt-3d-playpause");
   if (ppBtn) ppBtn.onclick = (e) => { e.stopPropagation(); SHOWROOM.togglePause(); syncShowroomPauseButtons(); };
+  const sdBtn = $("#gt-3d-spindir");
+  if (sdBtn) sdBtn.onclick = (e) => { e.stopPropagation(); SHOWROOM.toggleSpinDir(); syncShowroomPauseButtons(); };
   const cbtn = $("#gt-content-btn");
   if (cbtn) cbtn.onclick = () => openCarContentModal(G.carId, G.skinId || "");
   const tbtn = $("#gt-transfer-btn");
@@ -6140,9 +6440,13 @@ async function setPrimarySkin(carId, skinId) {
 
 async function toggleCarForce2D(carId, force) {
   if (!carId) return;
+  const car = (cat.cars || []).find((c) => c.id === carId);
   try {
-    const r = await post("/api/car/force-2d", { id: carId, force_2d: !!force });
-    if (S) S.force_2d_cars = r.force_2d_cars || [];
+    const r = await post("/api/car/force-2d", { id: carId, force_2d: !!force, is_encrypted: !!(car && car.is_encrypted) });
+    if (S) {
+      S.force_2d_cars = r.force_2d_cars || [];
+      S.force_3d_cars = r.force_3d_cars || [];
+    }
     if (force) SHOWROOM.pause();
     render();
   } catch (e) { alert(e.message); }
@@ -6155,6 +6459,18 @@ async function toggleCarHidden(carId, hidden, isTraffic) {
     if (S) {
       S.hidden_cars = r.hidden_cars || [];
       S.unhidden_cars = r.unhidden_cars || [];
+    }
+    render();
+  } catch (e) { alert(e.message); }
+}
+
+async function toggleCarNationPopular(carId, country, include) {
+  if (!carId || !country) return;
+  try {
+    const r = await post("/api/car/nation-popular", { id: carId, country, include: !!include });
+    if (S) {
+      S.nation_popular_add = r.nation_popular_add || {};
+      S.nation_popular_remove = r.nation_popular_remove || {};
     }
     render();
   } catch (e) { alert(e.message); }
@@ -6234,9 +6550,10 @@ async function openCarContentModal(carId, skinId, ctxOpts) {
               ${skinObj.name ? `<span class="gt-skin-pill">${esc(skinObj.name)}</span>` : ""}
               ${mode3d ? (() => {
                 const pz = SHOWROOM.isPaused();
-                return `<button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="cd-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button>`;
+                const rv = SHOWROOM.getSpinDir() < 0;
+                return `<div class="gt-3d-spin-ctrl"><button type="button" class="gt-3d-playpause" id="cd-3d-spindir" data-sr-spindir="1" title="${esc(t("showroom_reverse_spin"))}">${rv ? "↺" : "↻"}</button><button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="cd-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button></div>`;
               })() : ""}
-              <span class="gt-3d-hint" id="cd-3d-hint">${esc(mode3d ? t("showroom_loading") : t("garage_stage_2d"))}</span>
+              <span class="gt-3d-hint" id="cd-3d-hint">${esc(mode3d ? t("showroom_loading") : isCarAutoEncrypted2d(carId) ? t("showroom_encrypted_2d_hint") : t("garage_stage_2d"))}</span>
             </div>
             <div class="cm-chart" style="margin-top:12px">
               <div class="sub" style="margin-bottom:6px;text-transform:uppercase;letter-spacing:.12em">${esc(t("cm_det_power_graph"))}</div>
@@ -6286,10 +6603,11 @@ async function openCarContentModal(carId, skinId, ctxOpts) {
         </div>
       `);
 
-      const b3 = $("#cd-mode-3d"), b2 = $("#cd-mode-2d"), cdPp = $("#cd-3d-playpause");
+      const b3 = $("#cd-mode-3d"), b2 = $("#cd-mode-2d"), cdPp = $("#cd-3d-playpause"), cdSd = $("#cd-3d-spindir");
       if (b3) b3.onclick = () => { DET_3D_PREF = true; mode3d = true; renderDetModal(); };
       if (b2) b2.onclick = () => { DET_3D_PREF = false; mode3d = false; SHOWROOM.pause(); renderDetModal(); };
       if (cdPp) cdPp.onclick = (e) => { e.stopPropagation(); SHOWROOM.togglePause(); syncShowroomPauseButtons(); };
+      if (cdSd) cdSd.onclick = (e) => { e.stopPropagation(); SHOWROOM.toggleSpinDir(); syncShowroomPauseButtons(); };
       const sp = $("#cd-sk-prev"), sn = $("#cd-sk-next");
       if (sp) sp.onclick = () => { if (skinIdx > 0) { curSkin = skins[skinIdx - 1].id; renderDetModal(); } };
       if (sn) sn.onclick = () => { if (skinIdx < skins.length - 1) { curSkin = skins[skinIdx + 1].id; renderDetModal(); } };
@@ -6608,7 +6926,7 @@ async function openTransferBrandModal(carId) {
       cat.cars = null;
       await loadCars();
       if (G.mode === "brands" && G.brand !== null) {
-        const remaining = garageVisibleCars().filter((c) => (c.brand || t("other_brand")) === G.brand);
+        const remaining = garageVisibleCars().filter((c) => carBrandsOf(c).includes(G.brand));
         if (!remaining.length) {
           G.brand = newBrand;
           G.carId = carId;
@@ -6736,6 +7054,9 @@ function openCarContextMenu(x, y, carId, skinId) {
   const cmCentraleFound = !!(S && S.cm_centrale_found);
   const show3dActive = (!S || S.showroom_3d !== false) && !forced2d && carId === G.carId;
   const paused3d = SHOWROOM.isPaused();
+  const npCountry = (G.mode === "countries" && nationPopularSupported(G.country)) ? G.country : "Brazil";
+  const inNationPop = isNationPopularCar(car, npCountry);
+  const npCountryLbl = displayBrandCountry(npCountry);
   m.innerHTML = `
     <div class="ctx-head" title="${esc(name)}">${esc(name)}</div>
     <div class="ctx-stars">
@@ -6744,6 +7065,7 @@ function openCarContextMenu(x, y, carId, skinId) {
     </div>
     ${show3dActive ? `<button type="button" class="ctx-item" data-ctx-act="pause3d">${paused3d ? "▸" : "❚❚"} ${esc(t(paused3d ? "ctx_resume_3d" : "ctx_pause_3d"))}</button>` : ""}
     <button type="button" class="ctx-item" data-ctx-act="fav">${isFav ? "★" : "☆"} ${esc(isFav ? t("ctx_fav_rem") : t("ctx_fav_add"))}</button>
+    <button type="button" class="ctx-item" data-ctx-act="nation-pop" data-country="${esc(npCountry)}">${inNationPop ? "✓ " : "+ "}${esc(t(inNationPop ? "ctx_nation_pop_rem" : "ctx_nation_pop_add", { country: npCountryLbl }))}</button>
     ${skin ? `<button type="button" class="ctx-item" data-ctx-act="pin-skin">★ ${esc(t("ctx_set_cover_skin"))}</button>` : ""}
     <button type="button" class="ctx-item" data-ctx-act="race">▸ ${esc(t("ctx_race_car"))}</button>
     <div class="ctx-sep"></div>
@@ -6791,7 +7113,7 @@ function openBrandContextMenu(x, y, brand) {
 
 function openBrandIconCarModal(brand) {
   if (!brand) return;
-  const cars = (cat.cars || []).filter((c) => !c.variant_of && c.badge_ok && (c.brand || t("other_brand")) === brand);
+  const cars = (cat.cars || []).filter((c) => !c.variant_of && c.badge_ok && carBrandsOf(c).includes(brand));
   cars.sort((a, b) => badgeScore(b, brand) - badgeScore(a, brand) || cmCmp(a.name, b.name));
   const pickFromFile = async () => {
     try {
@@ -6889,6 +7211,9 @@ document.addEventListener("click", async (e) => {
       const r = await post("/api/favorites", { id: carId });
       if (S) S.favorites = r.favorites || [];
       render();
+    } else if (act === "nation-pop") {
+      const ct = btn.dataset.country || "Brazil";
+      await toggleCarNationPopular(carId, ct, !isNationPopularCar(car, ct));
     } else if (act === "pin-skin") {
       if (skinId) {
         const r = await post("/api/car/primary-skin", { id: carId, skin: skinId });
@@ -6979,6 +7304,7 @@ const SHOWROOM = (() => {
   let yaw = 0.62, pitch = 0.19, dist = 5.4, baseDist = 5.4;
   let targetY = 0.55;
   let dragging = false, manualPause = false, lastX = 0, lastY = 0;
+  let spinDir = (() => { try { return localStorage.getItem("pc_sr_spindir") === "-1" ? -1 : 1; } catch (_) { return 1; } })();
   let carLocs = null;
 
   const FULLSCR_VS = `#version 300 es
@@ -7346,40 +7672,44 @@ void main() {
   float alpha = 1.0;
 
   if (uMatKind < 0.5) {
-    // Deep Liquid-Metal Automotive Paint + Razor-Sharp Clearcoat (zero plastic chalkiness!)
-    float specMask = uHasMaps > 0.5 ? clamp(maps.r * 1.18, 0.10, 1.0) : 0.82;
+    // Energy-conserving Automotive Paint + Clearcoat (respects car's own Fresnel/CSP without stacking white haze)
+    float specMask = uHasMaps > 0.5 ? clamp(maps.r * 1.08, 0.08, 1.0) : 0.78;
     float gloss = uHasMaps > 0.5 ? clamp(maps.g, 0.22, 0.98) : clamp(log2(max(uSpecExp, 2.0)) / 8.0, 0.55, 0.94);
-    float reflMask = uHasMaps > 0.5 ? clamp(maps.b, 0.12, 1.0) : clamp(uFresnel, 0.48, 0.98);
-    float baseRough = clamp(sqrt(pow(clamp(1.0 - gloss * 0.78, 0.14, 0.64), 2.0) + specAA * 0.70), 0.14, 0.80);
-    float metallic = clamp((detFlake * 0.55 + specMask * 0.42) * reflMask, 0.10, 0.76);
+    float reflMask = uHasMaps > 0.5 ? clamp(maps.b, 0.12, 1.0) : clamp(uFresnel, 0.42, 0.95);
+    float baseRough = clamp(sqrt(pow(clamp(1.0 - gloss * 0.76, 0.16, 0.66), 2.0) + specAA * 0.70), 0.16, 0.82);
+    float metallic = clamp((detFlake * 0.50 + specMask * 0.36) * reflMask, 0.08, 0.68);
 
     vec3 F0base = mix(vec3(0.04), albedo, metallic);
     vec3 Fbase = fresnelSchlick(NdotV, F0base);
 
-    float coatStrength = clamp(reflMask * 1.05 + 0.20, 0.28, 1.0) * seamDamp;
-    float rawCoatRough = mix(0.11, 0.024, gloss) * mix(1.0, 0.56, clamp(uExtraSharp, 0.0, 1.0));
-    float coatRough = clamp(sqrt(rawCoatRough * rawCoatRough + specAA), 0.024, 0.62);
-    float fExp = clamp(uFresnelExp, 2.2, 6.5);
-    float Fcoat = mix(clamp(uFresnelC * 0.35 + 0.055, 0.055, 0.24), clamp(uFresnel * 0.95 + 0.28, 0.68, 0.98), pow(1.0 - NdotV, fExp)) * seamDamp;
+    float coatStrength = clamp(reflMask * 0.92 + 0.12, 0.24, 0.95) * seamDamp;
+    float rawCoatRough = mix(0.12, 0.026, gloss) * mix(1.0, 0.60, clamp(uExtraSharp, 0.0, 1.0));
+    float coatRough = clamp(sqrt(rawCoatRough * rawCoatRough + specAA), 0.026, 0.64);
+    float fExp = clamp(uFresnelExp, 3.0, 6.5);
+    float f0Coat = clamp(uFresnelC * 0.48, 0.028, 0.13);
+    float fMaxCoat = clamp(max(uFresnel, 0.42) * 0.82, 0.36, 0.86);
+    float Fcoat = mix(f0Coat, fMaxCoat, pow(1.0 - NdotV, fExp)) * seamDamp;
 
-    vec3 kD = (1.0 - Fcoat * 0.72) * (vec3(1.0) - Fbase * 0.55) * (1.0 - metallic * 0.48);
+    // Energy conservation: light passing through the clearcoat into the base paint is attenuated by (1 - Fcoat)
+    float underCoat = 1.0 - Fcoat * coatStrength * 0.88;
+    vec3 kD = underCoat * (vec3(1.0) - Fbase * 0.45) * (1.0 - metallic * 0.42);
 
     float specB1 = D_GGX(max(dot(N, H1), 0.0), baseRough) * G_Smith(NdotV, NdotL1, baseRough) / (4.0 * NdotV + 0.05) * shadow;
     float specB3 = D_GGX(max(dot(N, H3), 0.0), baseRough) * G_Smith(NdotV, NdotL3, baseRough) / (4.0 * NdotV + 0.05);
-    vec3 baseSpec = Fbase * (C1 * specB1 * 0.55 + C3 * specB3 * 0.30) * specMask;
-    vec3 baseEnv = sampleEnv(R, baseRough) * Fbase * reflMask * 0.72 * mix(0.55, 1.0, groundAO);
+    vec3 baseSpec = Fbase * (C1 * specB1 * 0.46 + C3 * specB3 * 0.24) * specMask * underCoat;
+    vec3 baseEnv = sampleEnv(R, baseRough) * Fbase * reflMask * 0.38 * underCoat * mix(0.55, 1.0, groundAO);
 
-    float sCoat1 = D_GGX(max(dot(N, H1), 0.0), max(0.022, coatRough)) * G_Smith(NdotV, NdotL1, max(0.022, coatRough)) / (4.0 * NdotV + 0.04) * shadow;
-    float sCoat2 = D_GGX(max(dot(N, H2), 0.0), max(0.032, coatRough * 1.4)) * G_Smith(NdotV, NdotL2, max(0.032, coatRough * 1.4)) / (4.0 * NdotV + 0.04);
-    float sCoat3 = D_GGX(max(dot(N, H3), 0.0), max(0.022, coatRough)) * G_Smith(NdotV, NdotL3, max(0.022, coatRough)) / (4.0 * NdotV + 0.04);
-    vec3 specCoat = (C1 * sCoat1 * 0.40 + C2 * sCoat2 * 0.14 + C3 * sCoat3 * 0.24) * coatStrength;
+    float sCoat1 = D_GGX(max(dot(N, H1), 0.0), max(0.024, coatRough)) * G_Smith(NdotV, NdotL1, max(0.024, coatRough)) / (4.0 * NdotV + 0.04) * shadow;
+    float sCoat2 = D_GGX(max(dot(N, H2), 0.0), max(0.034, coatRough * 1.4)) * G_Smith(NdotV, NdotL2, max(0.034, coatRough * 1.4)) / (4.0 * NdotV + 0.04);
+    float sCoat3 = D_GGX(max(dot(N, H3), 0.0), max(0.024, coatRough)) * G_Smith(NdotV, NdotL3, max(0.024, coatRough)) / (4.0 * NdotV + 0.04);
+    vec3 specCoat = (C1 * sCoat1 * 0.36 + C2 * sCoat2 * 0.12 + C3 * sCoat3 * 0.20) * coatStrength;
     if (uSunSpec > 0.05) {
-      specCoat += C1 * pow(max(dot(N, H1), 0.0), clamp(uSunSpecExp * mix(1.0, 0.22, specAA * 3.5), 24.0, 480.0)) * min(uSunSpec, 8.0) * 0.22 * NdotL1 * shadow * seamDamp;
+      specCoat += C1 * pow(max(dot(N, H1), 0.0), clamp(uSunSpecExp * mix(1.0, 0.22, specAA * 3.5), 24.0, 480.0)) * min(uSunSpec, 6.0) * 0.18 * NdotL1 * shadow * seamDamp;
     }
 
-    float coloredAmt = clamp(max(uColoredRefl, uReflMode >= 1.5 ? 0.32 : 0.0), 0.0, 1.0);
-    vec3 reflTint = mix(vec3(1.0), mix(vec3(1.0), albedo * 1.45, 0.72), coloredAmt);
-    vec3 coatEnv = sampleEnv(R, coatRough) * reflTint * Fcoat * coatStrength * 1.08 * mix(0.58, 1.0, groundAO);
+    float coloredAmt = clamp(max(uColoredRefl, uReflMode >= 1.5 ? 0.30 : 0.0), 0.0, 1.0);
+    vec3 reflTint = mix(vec3(1.0), mix(vec3(1.0), albedo * 1.35, 0.68), coloredAmt);
+    vec3 coatEnv = sampleEnv(R, coatRough) * reflTint * Fcoat * coatStrength * 0.80 * mix(0.58, 1.0, groundAO);
 
     lit = diffLit * kD + baseSpec + baseEnv + specCoat * reflTint + coatEnv;
   } else if (uMatKind < 1.5) {
@@ -8198,7 +8528,7 @@ void main() {
     lastT = now;
 
     // Continuously rotate unless paused manually or actively dragging the mouse
-    if (!dragging && !manualPause) yaw += dt * 0.24;
+    if (!dragging && !manualPause) yaw += dt * 0.24 * spinDir;
 
     // Render with 1.5x supersampling floor on 1080p displays (clamped to 2x) for razor-smooth car edges
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
@@ -8518,12 +8848,15 @@ void main() {
     const sig = abortCtrl.signal;
     const seq = ++loadSeq;
 
+    const force3d = !!(S && Array.isArray(S.force_3d_cars) && S.force_3d_cars.includes(carId));
+    const f3q = force3d ? "&force3d=1" : "";
+
     // Fast skin swap path: keep current 3D car smoothly rotating while swapping only the skin's changed textures
     if (sameCar && curSkinFast) {
       if (visualEl) visualEl.classList.add("has-3d");
       if (!rafId) rafId = requestAnimationFrame(drawFrame);
       try {
-        const dUrl = `/api/car/skin-delta?id=${encodeURIComponent(carId)}&skin=${encodeURIComponent(skinId)}&prev=${encodeURIComponent(prevSkin)}&t=${T}`;
+        const dUrl = `/api/car/skin-delta?id=${encodeURIComponent(carId)}&skin=${encodeURIComponent(skinId)}&prev=${encodeURIComponent(prevSkin)}${f3q}&t=${T}`;
         const dres = await fetch(dUrl, { signal: sig });
         if (dres.ok) {
           const dbuf = await dres.arrayBuffer();
@@ -8554,8 +8887,21 @@ void main() {
 
     try {
       // Single atomic HTTP fetch containing geometry + ALL referenced textures (PC3B) + load real AC HDRI in parallel
-      const url = `/api/car/model3d?id=${encodeURIComponent(carId)}&skin=${encodeURIComponent(skinId)}&bundle=1&t=${T}`;
+      const url = `/api/car/model3d?id=${encodeURIComponent(carId)}&skin=${encodeURIComponent(skinId)}&bundle=1${f3q}&t=${T}`;
       const [res] = await Promise.all([fetch(url, { signal: sig }), ensureEnvLoaded(preset)]);
+      if (res.status === 422) {
+        if (seq !== loadSeq || sig.aborted) return;
+        const c = (cat.cars || []).find((x) => x.id === carId);
+        if (c) c.is_encrypted = true;
+        if (visualEl) visualEl.classList.remove("has-3d");
+        pause();
+        if (tab === "garage" && G.carId === carId && (!hostEl || hostEl.id === "gt-3d-host")) {
+          render();
+        } else if (hintEl) {
+          hintEl.textContent = t("showroom_encrypted_2d_hint");
+        }
+        return;
+      }
       if (!res.ok) throw new Error("3D unavailable");
       const buf = await res.arrayBuffer();
       if (seq !== loadSeq || sig.aborted) return;
@@ -8653,6 +8999,16 @@ void main() {
     return manualPause;
   }
 
+  function toggleSpinDir() {
+    spinDir = -spinDir;
+    try { localStorage.setItem("pc_sr_spindir", String(spinDir)); } catch (_) {}
+    return spinDir;
+  }
+
+  function getSpinDir() {
+    return spinDir;
+  }
+
   function setPreset(p) {
     preset = (p === 1 || p === 2) ? p : 0;
     shadowDirty = true;
@@ -8664,15 +9020,20 @@ void main() {
     return preset;
   }
 
-  return { mount, pause, togglePause, isPaused, setPreset, getPreset };
+  return { mount, pause, togglePause, isPaused, toggleSpinDir, getSpinDir, setPreset, getPreset };
 })();
 
 function syncShowroomPauseButtons() {
   const pz = SHOWROOM.isPaused();
+  const rv = SHOWROOM.getSpinDir() < 0;
   document.querySelectorAll("[data-sr-playpause]").forEach((btn) => {
     btn.classList.toggle("paused", pz);
     btn.title = t(pz ? "ctx_resume_3d" : "ctx_pause_3d");
     btn.textContent = pz ? "▶" : "❚❚";
+  });
+  document.querySelectorAll("[data-sr-spindir]").forEach((btn) => {
+    btn.title = t("showroom_reverse_spin");
+    btn.textContent = rv ? "↺" : "↻";
   });
 }
 
@@ -9216,6 +9577,19 @@ async function loadCmGrids() {
   return QR.cmGrids;
 }
 
+const QR_TRACK_SKINS = {};
+async function ensureTrackSkins(trackId, force) {
+  if (!trackId) return { skins: [], active: "" };
+  if (!force && QR_TRACK_SKINS[trackId]) return QR_TRACK_SKINS[trackId];
+  try {
+    const r = await api(`/api/track/skins?id=${encodeURIComponent(trackId)}`);
+    QR_TRACK_SKINS[trackId] = { skins: r.skins || [], active: r.active || "" };
+  } catch (_) {
+    QR_TRACK_SKINS[trackId] = { skins: [], active: "" };
+  }
+  return QR_TRACK_SKINS[trackId];
+}
+
 async function openQuickRace() {
   if (S && S.quick_race) restoreQrState(S.quick_race);
   tab = "quick";
@@ -9239,6 +9613,7 @@ async function openQuickRace() {
     } else if (!foundTrk.layouts.some((l) => l.id === QR.layoutId)) {
       QR.layoutId = preferredLayoutOf(foundTrk);
     }
+    if (QR.trackId) await ensureTrackSkins(QR.trackId, true);
     if (!QR.driverName) QR.driverName = (S && S.career && S.career.player) || t("player_default");
     if ((!QR.cmPresetName || !(QR.cmGrids || []).some((g) => g.name === QR.cmPresetName)) && QR.cmGrids && QR.cmGrids.length) {
       QR.cmPresetName = QR.cmGrids[0].name;
@@ -9282,6 +9657,86 @@ function fmtRangePct(minV, maxV) {
     return Math.abs(r - Math.round(r)) < 0.05 ? String(Math.round(r)) : r.toFixed(1);
   };
   return half < 0.05 ? `${f1(mid)}%` : `${f1(mid)}±${f1(half)}%`;
+}
+
+function fmtCustomModeDescHtml(raw) {
+  const txt = String(raw || "").replace(/\r\n/g, "\n").trim();
+  if (!txt) return "";
+  return txt.split(/\n{2,}/).map((para) => {
+    let s = esc(para.trim());
+    s = s.replace(/\[url=(?:&quot;|&#39;)?(https?:\/\/[^\s\]&]+)(?:&quot;|&#39;)?\]([^\[]+)\[\/url\]/gi, (_, u, lbl) =>
+      `<button type="button" class="author-link" data-open-url="${u}" title="${u}">${lbl}<span class="ext-ico">↗</span></button>`
+    );
+    return `<p>${s}</p>`;
+  }).join("");
+}
+
+function fmtCmRangeVal(v, step, suffix) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v || "") + (suffix || "");
+  const st = Number(step) || 1;
+  const dec = st >= 1 ? 0 : st >= 0.1 ? 1 : 2;
+  const txt = dec === 0 ? String(Math.round(n)) : n.toFixed(dec).replace(/\.?0+$/, "");
+  return txt + (suffix || "");
+}
+
+function fmtCmSectionTitle(sec) {
+  const s = String(sec || "").trim();
+  if (!s) return "";
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase().replace(/_/g, " ");
+}
+
+function renderCustomModeSettingsHtml(cm) {
+  const list = (cm && cm.settings) || [];
+  if (!list.length) return "";
+  const valMap = new Map();
+  for (const it of list) valMap.set(it.key.toUpperCase(), String(it.value ?? it.default_val ?? ""));
+
+  const sections = [];
+  const secIndex = new Map();
+  for (const it of list) {
+    const sec = it.section || "SETTINGS";
+    if (!secIndex.has(sec)) {
+      secIndex.set(sec, sections.length);
+      sections.push({ name: sec, items: [] });
+    }
+    sections[secIndex.get(sec)].items.push(it);
+  }
+  const showSecHeaders = sections.length > 1;
+  return sections.map((sec) => {
+    const head = showSecHeaders ? `<div class="qr-cm-sec-h">${esc(fmtCmSectionTitle(sec.name))}:</div>` : "";
+    const body = sec.items.map((it) => {
+      const val = String(it.value ?? it.default_val ?? "");
+      const tip = it.tooltip ? ` title="${esc(it.tooltip)}"` : "";
+      const nw = it.not_with ? it.not_with.toUpperCase() : "";
+      const disabledByConflict = !!(nw && (valMap.get(nw) === "1" || (valMap.get(nw) || "").toLowerCase() === "true"));
+      const dataAttrs = `data-cm-id="${esc(cm.id)}" data-cm-sec="${esc(it.section)}" data-cm-key="${esc(it.key)}"`;
+      if (it.kind === "bool") {
+        const checked = val === "1" || val.toLowerCase() === "true";
+        return `<label class="qr-chk ${disabledByConflict ? "disabled" : ""}"${tip}><input type="checkbox" ${dataAttrs} ${checked && !disabledByConflict ? "checked" : ""} ${disabledByConflict ? "disabled" : ""}> ${esc(it.label)}</label>`;
+      }
+      if (it.kind === "select") {
+        const opts = (it.options || []).map((o) => `<option value="${esc(o.value)}" ${String(o.value) === val ? "selected" : ""}>${esc(o.label)}</option>`).join("");
+        return `<div class="qr-ctl"${tip}><div class="qr-ctl-h"><span>${esc(it.label)}:</span></div><select ${dataAttrs} ${disabledByConflict ? "disabled" : ""}>${opts}</select></div>`;
+      }
+      if (it.kind === "file") {
+        const opts = [`<option value="" ${!val ? "selected" : ""}>${esc(t("qr_cm_file_default"))}</option>`]
+          .concat((it.options || []).map((o) => `<option value="${esc(o.value)}" ${String(o.value) === val ? "selected" : ""}>${esc(o.label)}</option>`))
+          .join("");
+        return `<div class="qr-ctl"${tip}><div class="qr-ctl-h"><span>${esc(it.label)}:</span></div><select ${dataAttrs} ${disabledByConflict ? "disabled" : ""}>${opts}</select></div>`;
+      }
+      if (it.kind === "range") {
+        const mn = it.min != null ? it.min : 0;
+        const mx = it.max != null ? it.max : 100;
+        const st = it.step != null && it.step > 0 ? it.step : 1;
+        const numVal = Number.isFinite(Number(val)) ? Number(val) : mn;
+        const disp = fmtCmRangeVal(numVal, st, it.suffix || "");
+        return `<div class="qr-ctl"${tip}><div class="qr-ctl-h"><span>${esc(it.label)}:</span><b data-cm-val="${esc(it.section + ":" + it.key)}">${esc(disp)}</b></div><input type="range" ${dataAttrs} data-cm-sfx="${esc(it.suffix || "")}" min="${mn}" max="${mx}" step="${st}" value="${numVal}" ${disabledByConflict ? "disabled" : ""}></div>`;
+      }
+      return `<div class="qr-ctl"${tip}><div class="qr-ctl-h"><span>${esc(it.label)}:</span></div><input type="text" ${dataAttrs} value="${esc(val)}" ${disabledByConflict ? "disabled" : ""}></div>`;
+    }).join("");
+    return `<div class="qr-cm-sec">${head}<div class="qr-cm-grid">${body}</div></div>`;
+  }).join("");
 }
 
 function quickRaceScreen() {
@@ -9393,10 +9848,19 @@ function quickRaceScreen() {
         <div class="qr-thumb trk" id="qr-pick-track-img" title="${esc(t("qr_change_track"))}">
           ${track && track.layouts.length > 1 ? `<button type="button" class="qr-nav prev" id="qr-lay-prev" title="${esc(t("qr_lay_prev_tip"))}" ${layIdx <= 0 ? "disabled" : ""}>‹</button><button type="button" class="qr-nav next" id="qr-lay-next" title="${esc(t("qr_lay_next_tip"))}" ${layIdx >= track.layouts.length - 1 ? "disabled" : ""}>›</button>` : ""}
           ${track ? `<img class="qr-bg" src="${trackImg(track.id, lay ? lay.id : "", "preview")}" ${hide}><img class="trk-outline-ov" src="${trackImg(track.id, lay ? lay.id : "", "outline")}" onerror="this.remove()">` : ""}
-          <div class="qr-thumb-cap">${esc(track ? track.name : t("qr_change_track"))}${lay ? " · " + km(lay.length_m) : ""}</div>
+          <div class="qr-thumb-cap">${esc(track ? ((lay && lay.name) || track.name) : t("qr_change_track"))}${lay && lay.length_m ? " · " + km(lay.length_m) : ""}</div>
         </div>
         <div class="qr-media-foot">
-          ${track && track.layouts.length > 1 ? `<select id="qr-layout">${track.layouts.map((l) => `<option value="${esc(l.id)}" ${l.id === QR.layoutId ? "selected" : ""}>${esc(l.name || track.name)}</option>`).join("")}</select>` : `<span class="sub" style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(track ? (lay && lay.name) || track.name : "–")}</span>`}
+          ${(() => {
+            const ts = track ? QR_TRACK_SKINS[track.id] : null;
+            const list = (ts && ts.skins) || [];
+            const active = (ts && ts.active) || "";
+            if (!track) return `<span class="sub" style="flex:1">–</span>`;
+            if (!list.length) {
+              return `<select id="qr-track-skin" disabled title="${esc(t("qr_track_skin_tip"))}"><option value="">${esc(t("qr_track_skin_none"))}</option></select>`;
+            }
+            return `<select id="qr-track-skin" title="${esc(t("qr_track_skin_tip"))}"><option value="" ${!active ? "selected" : ""}>${esc(t("qr_track_skin_default"))}</option>${list.map((s) => `<option value="${esc(s.id)}" ${s.id === active ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select>`;
+          })()}
           <button type="button" class="qr-chg" id="qr-pick-track">${esc(t("qr_change_short"))}</button>
         </div>
       </div>
@@ -9519,8 +9983,37 @@ function quickRaceScreen() {
           </div>
         </div>
         <div class="qr-pane-b">
-          ${customModeDef ? `<div class="qr-mode-banner"><b>${esc(customModeDef.name)}${customModeDef.author ? ` <span class="sub" style="font-weight:400">· ${esc(customModeDef.author)}</span>` : ""}</b>${customModeDef.description ? `<p>${esc(customModeDef.description)}</p>` : ""}</div>` : ""}
-          ${hasAi ? `<div class="qr-center-grid">
+          ${customModeDef ? `<div class="qr-mode-banner"><b>${esc(customModeDef.name)}${customModeDef.author ? ` <span class="sub" style="font-weight:400">· ${esc(customModeDef.author)}</span>` : ""}</b>${(customModeDef.long_description || customModeDef.description) ? `<div class="qr-mb-txt">${fmtCustomModeDescHtml(customModeDef.long_description || customModeDef.description)}</div>` : ""}</div>` : ""}
+          ${customModeDef ? renderCustomModeSettingsHtml(customModeDef) : ""}
+          ${(() => {
+            const showPenalties = !customModeDef || customModeDef.fixed_penalties == null;
+            const hideAiSliders = !!(customModeDef && customModeDef.fixed_ai_level != null);
+            const oppLbl = customModeDef && customModeDef.opponent_noun && customModeDef.opponent_noun.toLowerCase() === "car"
+              ? t("qr_cm_cars_lbl")
+              : t("qr_opponents_count_lbl");
+            if (hasAi && hideAiSliders) {
+              return `<div class="qr-center-grid">
+                <div class="qr-ctl">
+                  <div class="qr-ctl-h"><span>${esc(t("qr_grid_type_lbl"))}</span></div>
+                  <select id="qr-ai-mode">
+                    <option value="same_class" ${QR.aiMode === "same_class" ? "selected" : ""}>${esc(t("qr_ai_same_class"))}</option>
+                    <option value="same_car" ${QR.aiMode === "same_car" ? "selected" : ""}>${esc(t("qr_ai_same_car"))}</option>
+                    <option value="custom_pool" ${QR.aiMode === "custom_pool" ? "selected" : ""}>${esc(t("qr_ai_custom"))} (${QR.aiPool.length})</option>
+                    ${QR.cmGrids && QR.cmGrids.length ? `<option value="cm_preset" ${QR.aiMode === "cm_preset" ? "selected" : ""}>${esc(t("qr_ai_cm_preset"))} (${QR.cmGrids.length})</option>` : ""}
+                  </select>
+                </div>
+                ${!isDrag ? `<div class="qr-ctl">
+                  <div class="qr-ctl-h">
+                    <span>${esc(oppLbl)}: <b id="qr-grid-val" style="color:#ffd23c">${aiCount}</b> <span class="sub" style="font-weight:400">/ ${maxOpp}</span></span>
+                    <button type="button" class="qr-pill-btn ${QR.gridTotal === maxTotalForMode && maxOpp > 0 ? "on" : ""}" id="qr-grid-maxlist" data-target="${maxTotalForMode}" ${maxOpp <= 0 ? "disabled" : ""} title="${esc(t("qr_grid_list_max_tip"))}">${esc(t("qr_grid_list_max"))}</button>
+                  </div>
+                  <input type="range" id="qr-grid" min="${minGrid}" max="${maxTotalForMode}" step="1" value="${QR.gridTotal}" ${maxTotalForMode <= minGrid ? "disabled" : ""}>
+                </div>` : `<div></div>`}
+                ${showPenalties ? `<div class="qr-ctl" style="justify-content:center"><label class="qr-chk" style="margin-top:6px"><input type="checkbox" id="qr-penalties" ${QR.penalties ? "checked" : ""}> ${esc(t("qr_penalties_lbl"))}</label></div>` : ""}
+              </div>`;
+            }
+            if (hasAi) {
+              return `<div class="qr-center-grid">
             ${isRaceLike ? `<div class="qr-ctl">
               <div class="qr-ctl-h"><span>${esc(t("race_laps"))}</span><b id="qr-laps-card-val">${esc(pl(QR.laps, "lap"))}</b></div>
               <input type="range" id="qr-laps-range" min="1" max="50" step="1" value="${Math.min(50, QR.laps)}">
@@ -9551,7 +10044,7 @@ function quickRaceScreen() {
             </div>
             ${!isDrag ? `<div class="qr-ctl">
               <div class="qr-ctl-h">
-                <span>${esc(t("qr_opponents_count_lbl"))}: <b id="qr-grid-val" style="color:#ffd23c">${aiCount}</b> <span class="sub" style="font-weight:400">/ ${maxOpp}</span></span>
+                <span>${esc(oppLbl)}: <b id="qr-grid-val" style="color:#ffd23c">${aiCount}</b> <span class="sub" style="font-weight:400">/ ${maxOpp}</span></span>
                 <button type="button" class="qr-pill-btn ${QR.gridTotal === maxTotalForMode && maxOpp > 0 ? "on" : ""}" id="qr-grid-maxlist" data-target="${maxTotalForMode}" ${maxOpp <= 0 ? "disabled" : ""} title="${esc(t("qr_grid_list_max_tip"))}">${esc(t("qr_grid_list_max"))}</button>
               </div>
               <input type="range" id="qr-grid" min="${minGrid}" max="${maxTotalForMode}" step="1" value="${QR.gridTotal}" ${maxTotalForMode <= minGrid ? "disabled" : ""}>
@@ -9585,9 +10078,9 @@ function quickRaceScreen() {
               </div>
             </div>` : `<div></div>`}
 
-            <div class="qr-ctl" style="justify-content:center">
+            ${showPenalties ? `<div class="qr-ctl" style="justify-content:center">
               <label class="qr-chk" style="margin-top:10px"><input type="checkbox" id="qr-penalties" ${QR.penalties ? "checked" : ""}> ${esc(t("qr_penalties_lbl"))}</label>
-            </div>
+            </div>` : `<div></div>`}
             ${isRaceLike ? `<div class="qr-ctl">
               <div class="qr-ctl-h"><span>${esc(t("qr_jump_lbl"))}</span></div>
               <select id="qr-jump">
@@ -9596,8 +10089,12 @@ function quickRaceScreen() {
                 <option value="2" ${QR.jumpStartPenalty === 2 ? "selected" : ""}>${esc(t("qr_jump_dt"))}</option>
               </select>
             </div>` : `<div></div>`}
-          </div>` : `<div style="padding:12px 6px"><p class="dim" style="margin:0">${esc(QR.mode === "drift" ? t("qr_drift_note") : QR.mode === "time_attack" ? t("qr_ta_note") : t("qr_solo_note"))}</p>
-            <label class="qr-chk" style="margin-top:14px"><input type="checkbox" id="qr-penalties" ${QR.penalties ? "checked" : ""}> ${esc(t("qr_penalties_lbl"))}</label></div>`}
+          </div>`;
+            }
+            const hasCustomControls = !!(customModeDef && customModeDef.settings && customModeDef.settings.length);
+            return `<div style="padding:${hasCustomControls ? "4px 2px 0" : "12px 6px"}">${!hasCustomControls ? `<p class="dim" style="margin:0">${esc(QR.mode === "drift" ? t("qr_drift_note") : QR.mode === "time_attack" ? t("qr_ta_note") : t("qr_solo_note"))}</p>` : ""}
+              ${showPenalties ? `<label class="qr-chk" style="margin-top:${hasCustomControls ? "4px" : "14px"}"><input type="checkbox" id="qr-penalties" ${QR.penalties ? "checked" : ""}> ${esc(t("qr_penalties_lbl"))}</label>` : ""}</div>`;
+          })()}
         </div>
       </div>
 
@@ -9648,8 +10145,25 @@ function wireQuickRace() {
   };
   if (spPrev) spPrev.onclick = (e) => { e.stopPropagation(); stepQrSkin(-1); };
   if (spNext) spNext.onclick = (e) => { e.stopPropagation(); stepQrSkin(1); };
-  const layout = $("#qr-layout");
-  if (layout) layout.onchange = () => { QR.layoutId = layout.value; rememberTrackLayout(QR.trackId, QR.layoutId); saveQrStateDebounced(); render(); };
+  const trkSkin = $("#qr-track-skin");
+  if (trkSkin && !trkSkin.disabled) {
+    trkSkin.onchange = async () => {
+      const tid = QR.trackId;
+      const val = trkSkin.value;
+      trkSkin.disabled = true;
+      try {
+        const r = await post("/api/track/skin", { id: tid, skin: val });
+        if (QR_TRACK_SKINS[tid]) QR_TRACK_SKINS[tid].active = r.active || "";
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        render();
+      }
+    };
+  }
+  if (QR.trackId && !QR_TRACK_SKINS[QR.trackId]) {
+    ensureTrackSkins(QR.trackId).then(() => { if (tab === "quick") render(); });
+  }
   const lPrev = $("#qr-lay-prev"), lNext = $("#qr-lay-next");
   const stepQrLayout = (dir) => {
     const track = (cat.tracks || []).find((tr) => tr.id === QR.trackId);
@@ -9665,7 +10179,7 @@ function wireQuickRace() {
   if (lPrev) lPrev.onclick = (e) => { e.stopPropagation(); stepQrLayout(-1); };
   if (lNext) lNext.onclick = (e) => { e.stopPropagation(); stepQrLayout(1); };
   const openPickCar = () => openGarage({ pickForQuick: true, carId: QR.carId, skinId: QR.skinId, ctx: QR.carPickCtx });
-  const openPickTrk = () => pickTrack((r) => { QR.trackId = r.track; QR.layoutId = r.layout; if (r.ctx) QR.trackPickCtx = r.ctx; saveQrStateNow(); render(); }, { track: QR.trackId, layout: QR.layoutId, ctx: QR.trackPickCtx });
+  const openPickTrk = () => pickTrack(async (r) => { QR.trackId = r.track; QR.layoutId = r.layout; if (r.ctx) QR.trackPickCtx = r.ctx; saveQrStateNow(); await ensureTrackSkins(QR.trackId, true); render(); }, { track: QR.trackId, layout: QR.layoutId, ctx: QR.trackPickCtx });
   const pickCar = $("#qr-pick-car"), pickCarImg = $("#qr-pick-car-img");
   if (pickCar) pickCar.onclick = openPickCar;
   if (pickCarImg) pickCarImg.onclick = openPickCar;
@@ -9717,6 +10231,57 @@ function wireQuickRace() {
       });
     };
   }
+  document.querySelectorAll("[data-cm-key]").forEach((el) => {
+    const cmId = el.dataset.cmId;
+    const sec = el.dataset.cmSec || "SETTINGS";
+    const key = el.dataset.cmKey;
+    const persistCmVal = (valStr, rerender) => {
+      const modeDef = ((S && S.custom_modes) || []).find((m) => m.id === cmId);
+      const item = modeDef && (modeDef.settings || []).find((x) => x.section === sec && x.key === key);
+      if (item) item.value = valStr;
+      const updates = [{ section: sec, key, value: valStr }];
+      // If another setting declares `not_with: key` and this key was enabled, clear that conflicting setting too.
+      if (modeDef && (valStr === "1" || valStr.toLowerCase() === "true")) {
+        for (const other of (modeDef.settings || [])) {
+          if (other.not_with && other.not_with.toUpperCase() === key.toUpperCase() && other.value !== "0") {
+            other.value = "0";
+            updates.push({ section: other.section, key: other.key, value: "0" });
+          }
+        }
+      }
+      post("/api/custom-mode/settings", { id: cmId, values: updates }).catch(() => {});
+      if (rerender) render();
+    };
+    if (el.type === "checkbox") {
+      el.onchange = () => {
+        const modeDef = ((S && S.custom_modes) || []).find((m) => m.id === cmId);
+        const hasDeps = modeDef && (modeDef.settings || []).some((x) => x.not_with && x.not_with.toUpperCase() === key.toUpperCase());
+        persistCmVal(el.checked ? "1" : "0", !!hasDeps);
+      };
+    } else if (el.type === "range") {
+      let tmr = null;
+      const readFormatted = () => {
+        const st = Number(el.step) || 1;
+        const n = Number(el.value);
+        const dec = st >= 1 ? 0 : st >= 0.1 ? 1 : 2;
+        return dec === 0 ? String(Math.round(n)) : n.toFixed(dec).replace(/\.?0+$/, "");
+      };
+      el.oninput = () => {
+        const rawVal = readFormatted();
+        const lbl = document.querySelector(`[data-cm-val="${CSS.escape(sec + ":" + key)}"]`);
+        if (lbl) lbl.textContent = fmtCmRangeVal(rawVal, el.step, el.dataset.cmSfx || "");
+        if (tmr) clearTimeout(tmr);
+        tmr = setTimeout(() => persistCmVal(rawVal, false), 140);
+      };
+      el.onchange = () => {
+        if (tmr) clearTimeout(tmr);
+        persistCmVal(readFormatted(), false);
+      };
+    } else {
+      el.onchange = () => persistCmVal(el.value, false);
+    }
+  });
+
   const dragRng = $("#qr-drag-matches");
   if (dragRng) {
     dragRng.oninput = () => {
@@ -10315,6 +10880,16 @@ document.addEventListener("keydown", (e) => {
 window.addEventListener("popstate", (e) => {
   if (!e.state || typeof e.state.navIdx !== "number") return;
   if (e.state.navIdx !== NAV.idx) navApply(e.state.navIdx, false);
+});
+
+document.addEventListener("click", (e) => {
+  const btn = e.target && e.target.closest && e.target.closest("[data-open-url]");
+  if (!btn) return;
+  const url = btn.dataset.openUrl;
+  if (!url) return;
+  e.preventDefault();
+  e.stopPropagation();
+  post("/api/open-url", { url }).catch(() => {});
 });
 
 /* ---------------------------------------------------------------- boot */

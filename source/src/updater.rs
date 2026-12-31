@@ -15,7 +15,8 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 /// Keep this synchronized with the GitHub Release tag whenever publishing a new build.
-pub const APP_VERSION: &str = "0.795";
+pub const APP_VERSION: &str = "0.796";
+#[allow(dead_code)]
 pub const GITHUB_REPO: &str = "jabberjaw51/Project-CORSA";
 pub const RELEASES_PAGE_URL: &str = "https://github.com/jabberjaw51/Project-CORSA/releases";
 const LATEST_RELEASE_API: &str = "https://api.github.com/repos/jabberjaw51/Project-CORSA/releases/latest";
@@ -74,9 +75,11 @@ struct ParsedRelease {
     asset_size: u64,
 }
 
-/// Cleans a version string (strips leading `v`, `Project CORSA`, etc.) into numeric segments + optional letter suffix.
+/// Cleans a version string (strips leading `v`, `Project CORSA`, converts commas like `0,795` -> `0.795`)
+/// into numeric segments + optional letter suffix.
 fn split_version(raw: &str) -> (Vec<String>, String) {
-    let trimmed = raw.trim();
+    let normalized = raw.trim().replace(',', ".");
+    let trimmed = normalized.as_str();
     // Find first digit so strings like "v0.788" or "Project CORSA 0.788" normalize cleanly.
     let start = trimmed.find(|c: char| c.is_ascii_digit()).unwrap_or(trimmed.len());
     let rest = &trimmed[start..];
@@ -186,7 +189,7 @@ fn parse_release_json(v: &Value) -> Result<ParsedRelease> {
         .unwrap_or("")
         .trim()
         .chars()
-        .take(2000)
+        .take(8000)
         .collect::<String>();
 
     let mut best_asset: Option<(i32, String, String, u64)> = None;
@@ -679,6 +682,9 @@ mod tests {
         assert!(!is_newer_version("0.788", "0.789"));
         assert!(!is_newer_version("0.775b", "0.788"));
         assert_eq!(compare_versions("v0.8", "0.800"), Ordering::Equal);
+        assert_eq!(compare_versions("0,795", "0.795"), Ordering::Equal);
+        assert!(is_newer_version("0,795", "0.790"));
+        assert!(is_newer_version("0.796", "0,795"));
     }
 
     #[test]
