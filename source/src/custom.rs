@@ -21,6 +21,9 @@ pub struct SeriesCustom {
     /// Replaces the car list of a class (by class name).
     #[serde(default)]
     pub cars: BTreeMap<String, Vec<String>>,
+    /// The car used by a kit (class name -> kit -> car id), e.g. Indy "oval".
+    #[serde(default)]
+    pub variants: BTreeMap<String, BTreeMap<String, String>>,
     /// Makes this series' AI stronger (+) or weaker (-), in AI-level points.
     #[serde(default)]
     pub ai_adjust: i32,
@@ -64,6 +67,16 @@ pub fn apply(data: &mut CareerData, c: &Custom) {
         if let Some(cal) = &sc.calendar {
             if !cal.is_empty() {
                 series.calendar = cal.clone();
+            }
+        }
+        for (class, kits) in &sc.variants {
+            if let Some(g) = series.groups.iter_mut().find(|g| g.name == *class) {
+                for (kit, car) in kits {
+                    // only kits the series really has
+                    if let Some(v) = g.variants.get_mut(kit) {
+                        *v = car.clone();
+                    }
+                }
             }
         }
         for (class, cars) in &sc.cars {
@@ -391,6 +404,16 @@ mod tests {
     use super::*;
     use crate::career::CareerData;
 
+    #[test]
+    fn a_chosen_kit_car_replaces_only_existing_kits() {
+        let mut d = data();
+        let c: Custom = serde_json::from_str(r#"{"series":{"indy":{"variants":{"Indy":{"oval":"x_oval","nope":"y"}}}}}"#).unwrap();
+        apply(&mut d, &c);
+        let g = &d.series("indy").unwrap().groups[0];
+        assert_eq!(g.variants["oval"], "x_oval");
+        assert!(!g.variants.contains_key("nope"));
+    }
+
     fn data() -> CareerData {
         CareerData::from_json(crate::play::DEFAULT_DATA).unwrap()
     }
@@ -470,12 +493,11 @@ mod tests {
                 country: "Italy".into(),
                 city: "".into(),
                 author: String::new(),
-                url: String::new(),
                 year: None,
                 description: String::new(),
                 category: "world".into(),
                 tags: vec!["circuit".into()],
-                layouts: vec![LayoutInfo { id: "gp".into(), name: "Vallelunga GP".into(), length_m: Some(4085.0), pitboxes: Some(24), width: String::new(), description: String::new(), url: String::new() }],
+                layouts: vec![LayoutInfo { id: "gp".into(), name: "Vallelunga GP".into(), length_m: Some(4085.0), pitboxes: Some(24), width: String::new(), description: String::new() }],
                 created_ts: 0,
                 is_new: false,
             },
@@ -485,12 +507,11 @@ mod tests {
                 country: "Italy".into(),
                 city: "".into(),
                 author: String::new(),
-                url: String::new(),
                 year: None,
                 description: String::new(),
                 category: "world".into(),
                 tags: vec!["circuit".into()],
-                layouts: vec![LayoutInfo { id: String::new(), name: "Monza".into(), length_m: Some(5793.0), pitboxes: Some(24), width: String::new(), description: String::new(), url: String::new() }],
+                layouts: vec![LayoutInfo { id: String::new(), name: "Monza".into(), length_m: Some(5793.0), pitboxes: Some(24), width: String::new(), description: String::new() }],
                 created_ts: 0,
                 is_new: false,
             },
@@ -501,13 +522,11 @@ mod tests {
                 name: "Toyota GT86".into(),
                 brand: "Toyota".into(),
                 raw_brand: "Toyota".into(),
-                extra_brands: vec![],
                 class: "GT4 / Cup".into(),
                 raw_class: "race".into(),
                 tags: vec!["cup".into()],
                 year: Some(2015),
                 author: "Kunos".into(),
-                url: String::new(),
                 country: "Japan".into(),
                 bhp: Some(200.0),
                 weight_kg: Some(1200.0),
@@ -515,7 +534,6 @@ mod tests {
                 skins: 3,
                 badge_ok: true,
                 is_traffic: false,
-                is_encrypted: false,
                 variant_of: None,
                 created_ts: 0,
             },
