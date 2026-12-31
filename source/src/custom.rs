@@ -21,6 +21,18 @@ pub struct SeriesCustom {
     /// Replaces the car list of a class (by class name).
     #[serde(default)]
     pub cars: BTreeMap<String, Vec<String>>,
+    /// The car used by a kit (class name -> kit -> car id), e.g. Indy "oval".
+    #[serde(default)]
+    pub variants: BTreeMap<String, BTreeMap<String, String>>,
+    /// Own team names: class -> team rank -> name.
+    #[serde(default)]
+    pub team_names: BTreeMap<String, BTreeMap<usize, String>>,
+    /// Own driver names: class -> "rank:seat" -> name.
+    #[serde(default)]
+    pub driver_names: BTreeMap<String, BTreeMap<String, String>>,
+    /// Own driver countries: class -> "rank:seat" -> country.
+    #[serde(default)]
+    pub driver_nations: BTreeMap<String, BTreeMap<String, String>>,
     /// Makes this series' AI stronger (+) or weaker (-), in AI-level points.
     #[serde(default)]
     pub ai_adjust: i32,
@@ -64,6 +76,33 @@ pub fn apply(data: &mut CareerData, c: &Custom) {
         if let Some(cal) = &sc.calendar {
             if !cal.is_empty() {
                 series.calendar = cal.clone();
+            }
+        }
+        for (class, kits) in &sc.variants {
+            if let Some(g) = series.groups.iter_mut().find(|g| g.name == *class) {
+                for (kit, car) in kits {
+                    // only kits the series really has
+                    if let Some(v) = g.variants.get_mut(kit) {
+                        *v = car.clone();
+                    }
+                }
+            }
+        }
+        for g in series.groups.iter_mut() {
+            if let Some(own) = sc.team_names.get(&g.name) {
+                let mut all: Vec<String> = (0..g.teams).map(|r| crate::career::team_name(sid, g, r)).collect();
+                for (rank, name) in own {
+                    if let Some(t) = all.get_mut(*rank) {
+                        *t = name.clone();
+                    }
+                }
+                g.team_names = all;
+            }
+            if let Some(own) = sc.driver_names.get(&g.name) {
+                g.driver_names = own.clone();
+            }
+            if let Some(own) = sc.driver_nations.get(&g.name) {
+                g.driver_nations = own.clone();
             }
         }
         for (class, cars) in &sc.cars {
@@ -396,6 +435,16 @@ mod tests {
     }
     fn ev(track: &str, layout: &str) -> EventDef {
         EventDef { track: track.into(), layout: layout.into(), kit: None }
+    }
+
+    #[test]
+    fn a_chosen_kit_car_replaces_only_existing_kits() {
+        let mut d = CareerData::from_json(crate::play::DEFAULT_DATA).unwrap();
+        let c: Custom = serde_json::from_str(r#"{"series":{"indy":{"variants":{"Indy":{"oval":"x_oval","nope":"y"}}}}}"#).unwrap();
+        apply(&mut d, &c);
+        let g = &d.series("indy").unwrap().groups[0];
+        assert_eq!(g.variants["oval"], "x_oval");
+        assert!(!g.variants.contains_key("nope"));
     }
 
     #[test]

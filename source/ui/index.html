@@ -302,6 +302,12 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .vlist{max-height:220px;overflow:auto;border:1px solid var(--line);margin-top:6px} .vrow{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 10px;border-bottom:1px solid rgba(255,255,255,.08);font-size:13px}
 .ed{display:grid;grid-template-columns:260px 1fr;gap:22px;max-width:1380px;margin:0 auto}
 .ed-side{border:1px solid var(--line);background:rgba(6,6,6,.7);padding:8px 0;align-self:start;max-height:calc(100vh - 190px);overflow:auto}
+.ed-left{display:flex;flex-direction:column;gap:18px;min-width:0}
+.ed-names{border:1px solid var(--line);background:rgba(6,6,6,.7);padding:4px 12px 12px;max-height:calc(100vh - 190px);overflow:auto}
+.ed-names .ed-grp{padding-left:0}
+.ed-names input{width:100%;box-sizing:border-box;margin-top:4px}
+.ed-names input[data-seat],.ed-names select{width:calc(100% - 14px);margin-left:14px}
+.ed-names select{margin-top:2px;margin-bottom:6px}
 .ed-grp{padding:12px 16px 4px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
 .ed-s{display:flex;justify-content:space-between;width:100%;background:none;border:0;border-left:3px solid transparent;color:var(--text);padding:8px 16px;text-align:left}
 .ed-s:hover{background:rgba(255,255,255,.06)} .ed-s.on{border-left-color:#ffd23c;background:rgba(255,210,60,.12)} .ed-s i{font-style:normal} .ed-s em{font-style:normal;margin-left:6px;color:#ffd23c} .ed-s em.bad{color:var(--bad)}
@@ -1370,6 +1376,11 @@ const I18N = {
     not_installed_change: "· not installed - change it",
     road_kit: "Road kit",
     kit_opt: "{kit} kit",
+    names_h: "Teams & drivers · {name}",
+    auto_name: "Automatic",
+    auto_flag: "Automatic flag",
+    names_hint: "Top team first. Leave a box empty for the default name.",
+    kit_car_note: "One car for the whole field on these rounds. Applies from the next one.",
     already_driven_tip: "already driven this season",
     driven_lbl: "🔒 driven",
     change_track: "Change track",
@@ -2071,6 +2082,11 @@ const I18N = {
     not_installed_change: "· não instalada — troque",
     road_kit: "Kit misto (Road)",
     kit_opt: "Kit {kit}",
+    names_h: "Equipes e pilotos · {name}",
+    auto_name: "Automático",
+    auto_flag: "Bandeira automática",
+    names_hint: "Melhor equipe primeiro. Deixe vazio para o nome padrão.",
+    kit_car_note: "Um carro para todo o grid nessas etapas. Vale a partir da próxima.",
     already_driven_tip: "já disputada nesta temporada",
     driven_lbl: "🔒 disputada",
     change_track: "Trocar pista",
@@ -4156,7 +4172,7 @@ let cb = null;
 let cbLastCtx = null;
 async function pickCars(current, done, maxSel, opts) {
   const [allCars] = await Promise.all([loadCars(), loadCmPinnedCars()]);
-  const cars = (allCars || []).filter((c) => !c.variant_of);
+  const cars = (allCars || []).filter((c) => (opts && opts.variants) || !c.variant_of);
   const validModes = ["brands", "countries", "all", "favorites", "pinned", "classes", "tags", "hidden"];
   const mode = (cbLastCtx && validModes.includes(cbLastCtx.mode)) ? cbLastCtx.mode : "brands";
   const filter = cbLastCtx ? (cbLastCtx.filter ?? null) : null;
@@ -4708,10 +4724,11 @@ function editorScreen() {
     <div class="sub" style="margin-top:6px">${esc(t("ai_drag_hint"))}${sel.ai.global ? esc(t("ai_global_added", { adj: fmtAdj(sel.ai.global) })) : ""}</div></div>`;
   const classes = sel.classes.map((c) => `<div class="card" style="margin-top:18px"><h3>${esc(t("cars_class_h", { name: c.name }))}</h3>
     ${c.from_tags ? `<div class="sub" style="margin-bottom:10px">${t("auto_tags_hint", { tags: c.tags.map((tg) => `<b>${esc(tg)}</b>`).join(" + ") })}</div>` : ""}
+    ${Object.keys(c.variants || {}).length ? `<h4 style="margin:0 0 8px">${esc(t("road_kit"))}</h4>` : ""}
     <div class="chips">${c.cars.map((x) => `<span class="chip2 ${x.missing ? "miss" : ""}"><img src="${carImg(x.id, x.skin)}" ${hide}>${esc(x.name)}${x.missing ? esc(t("not_installed_paren")) : ""}<button data-ed="rmcar" data-class="${esc(c.name)}" data-car="${esc(x.id)}" title="${esc(t("remove_tip"))}">✕</button></span>`).join("") || `<span class="bad">${esc(t("no_cars_match_short"))}</span>`}</div>
-    <div style="margin-top:12px"><button class="btn ghost" data-ed="cars" data-class="${esc(c.name)}">${esc(t("choose_cars_btn"))}</button> <span class="sub">${esc(t("teams_x_cars", { teams: c.teams, entries: c.entries }))}</span></div></div>`).join("");
+    <div style="margin-top:12px"><button class="btn ghost" data-ed="cars" data-class="${esc(c.name)}">${esc(t("choose_cars_btn"))}</button> <span class="sub">${esc(t("teams_x_cars", { teams: c.teams, entries: c.entries }))}</span></div>${kitCars(c)}</div>`).join("");
   return `<div class="ed">
-    <div class="ed-side">${left}</div>
+    <div class="ed-left"><div class="ed-side">${left}</div>${namesPanel(sel)}</div>
     <div class="ed-main">
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><h1 style="font-size:28px">${esc(sel.name)}</h1>${sel.customized ? `<span class="badge next">${esc(t("customized_badge"))}</span>` : ""}<span class="sp" style="flex:1"></span>${sel.customized ? `<button class="btn ghost" data-ed="reset">${esc(t("reset_default"))}</button>` : ""}</div>
       <div class="sub" style="margin:4px 0 14px">${sel.locked ? esc(t("rounds_locked_note", { n: sel.locked })) : ""}${t("choices_saved_note")}</div>
@@ -4724,6 +4741,32 @@ function editorScreen() {
       <div class="card"><h3>${esc(t("calendar_rounds_h", { n: sel.calendar.length }))}</h3>${rows}<div style="margin-top:12px"><button class="btn ghost" data-ed="add">${esc(t("add_round"))}</button></div></div>
       ${aiCard}${classes}</div></div>`;
 }
+function kitCars(c) {
+  return Object.entries(c.variants || {}).map(([kit, id]) => {
+    const car = (cat.cars || []).find((x) => x.id === id);
+    const missing = !car || !car.skins;
+    return `<h4 style="margin:18px 0 8px">${esc(t("kit_opt", { kit: pretty(kit) }))}</h4>
+    <div class="chips"><span class="chip2 ${missing ? "miss" : ""}"><img src="${carImg(id, car ? car.skin : "")}" ${hide}>${esc(car ? car.name : id)}${missing ? esc(t("not_installed_paren")) : ""}</span></div>
+    <div style="margin-top:12px"><button class="btn ghost" data-ed="kitcar" data-class="${esc(c.name)}" data-kit="${esc(kit)}">${esc(t("choose_cars_btn"))}</button> <span class="sub">${esc(t("kit_car_note"))}</span></div>`;
+  }).join("");
+}
+function namesPanel(sel) {
+  const box = (c, rank, seat, own, ph, off) => `<input data-nm data-class="${esc(c.name)}" data-rank="${rank}" ${seat === null ? "" : `data-seat="${seat}"`} maxlength="40" value="${esc(own || "")}" placeholder="${esc(ph)}" ${off ? "disabled" : ""}>`;
+  const natBox = (c, rank, seat, own) => `<select data-nm data-nat data-class="${esc(c.name)}" data-rank="${rank}" data-seat="${seat}"><option value="">${esc(t("auto_flag"))}</option>${(editorData.nations || []).map((n) => `<option value="${esc(n)}" ${n === own ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
+  return `<div class="ed-names">${sel.classes.map((c) => `<div class="ed-grp">${esc(t("names_h", { name: c.name }))}</div>` + c.field.map((tm, r) =>
+    `<div style="margin-bottom:10px">${box(c, r, null, tm.own, tm.now, false)}${tm.seats.map((s, i) => box(c, r, i, s.player ? "" : s.own, s.player ? s.now : s.now || t("auto_name"), s.player) + (s.player ? "" : natBox(c, r, i, s.nation))).join("")}</div>`).join("")).join("")}
+    <div class="sub">${esc(t("names_hint"))}</div></div>`;
+}
+document.addEventListener("change", async (e) => {
+  const r = e.target;
+  if (tab !== "editor" || !editorData || !r.dataset || r.dataset.nm === undefined) return;
+  const top = $(".ed-names").scrollTop;
+  try {
+    await post("/api/custom/names", { series: edSel, class: r.dataset.class, rank: +r.dataset.rank, seat: r.dataset.seat === undefined ? null : +r.dataset.seat, ...(r.dataset.nat === undefined ? { name: r.value } : { nation: r.value }) });
+    await edReload();
+    $(".ed-names").scrollTop = top;
+  } catch (x) { alert(x.message); }
+});
 const fmtAdj = (n) => (n > 0 ? "+" + n : String(n));
 function aiText(ai, adj) {
   const lim = (v) => Math.max(ai.min, Math.min(ai.max, Math.round(v)));
@@ -4786,6 +4829,9 @@ async function edDo(action, el) {
     } else if (action === "cars") {
       const cls = sel.classes.find((c) => c.name === el.dataset.class);
       return pickCars(cls.cars.map((c) => c.id), async (ids) => { try { await post("/api/custom/cars", { series: sel.id, class: cls.name, cars: ids }); await edReload(); } catch (x) { alert(x.message); } });
+    } else if (action === "kitcar") {
+      const data = { series: sel.id, class: el.dataset.class, kit: el.dataset.kit };
+      return pickCars([], async (ids) => { if (!ids.length) return; try { await post("/api/custom/cars", { ...data, cars: ids }); await edReload(); } catch (x) { alert(x.message); } }, 1, { variants: true });
     } else if (action === "rmcar") {
       const cls = sel.classes.find((c) => c.name === el.dataset.class);
       const ids = cls.cars.map((c) => c.id).filter((x) => x !== el.dataset.car);

@@ -1371,6 +1371,14 @@ pub fn flag_candidates(country: &str) -> Vec<String> {
 
 /// Returns the ISO 3166-1 alpha-3 code that Assetto Corsa's `content/gui/NationFlags/<CODE>.png`
 /// expects (e.g. "Germany" -> "DEU", "Netherlands" -> "NLD", "Brazil" -> "BRA").
+/// Country names offered to the player, one per flag code, alphabetical.
+pub fn nation_names() -> Vec<&'static str> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out: Vec<&str> = NATIONS.iter().filter(|(_, codes)| seen.insert(codes[0])).map(|(n, _)| *n).collect();
+    out.sort_unstable();
+    out
+}
+
 pub fn iso_nation_code(country: &str) -> String {
     let clean = country.trim();
     if clean.is_empty() {

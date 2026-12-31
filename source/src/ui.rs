@@ -299,6 +299,7 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("GET", "/api/editor") => editor(sh),
         ("POST", "/api/custom/calendar") => api_custom_calendar(sh, &body),
         ("POST", "/api/custom/cars") => api_custom_cars(sh, &body),
+        ("POST", "/api/custom/names") => api_custom_names(sh, &body),
         ("POST", "/api/custom/reset") => api_custom_reset(&body),
         ("POST", "/api/custom/ai") => api_custom_ai(&body),
         ("POST", "/api/custom/name") => api_custom_name(sh, &body),
@@ -1086,7 +1087,7 @@ fn career_json(
                     json!({
                         "skill": skill,
                         "rounds": round_cells(name, *me),
-                        "country": if *me { player_country.clone() } else { crate::weekend::home_country(name).0.to_string() },
+                        "country": if *me { player_country.clone() } else { e.map(|e| e.nation.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| crate::weekend::home_country(name).0.to_string()) },
                         "pos": i + 1, "name": name, "points": pts, "me": me,
                         "team": e.map(|e| e.team.clone()).unwrap_or_default(),
                         "car": e.map(|e| car_name(&e.car)).unwrap_or_default(),
@@ -1527,6 +1528,7 @@ fn editor(sh: &Arc<Shared>) -> Result<Value> {
                     json!({
                         "name": g.name, "teams": g.teams, "entries": g.entries, "from_tags": g.cars.is_empty(),
                         "tags": g.cars_tags, "variants": g.variants,
+                        "field": field_of(s, g, save.as_ref(), &custom),
                         "cars": ids.iter().map(|id| {
                             let c = cars.iter().find(|c| c.id == *id);
                             json!({ "id": id, "name": c.map(|c| c.name.clone()).unwrap_or_else(|| id.clone()),
@@ -1547,7 +1549,7 @@ fn editor(sh: &Arc<Shared>) -> Result<Value> {
             })
         })
         .collect();
-    Ok(json!({ "series": series, "path_names": path_titles(), "custom_file": custom::path() }))
+    Ok(json!({ "series": series, "path_names": path_titles(), "custom_file": custom::path(), "nations": crate::catalog::nation_names() }))
 }
 
 fn api_custom_calendar(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
@@ -1590,7 +1592,137 @@ fn api_custom_cars(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
         }
     }
     let mut c = custom::load();
-    c.series.entry(sid.to_string()).or_default().cars.insert(class.to_string(), ids);
+    let sc = c.series.entry(sid.to_string()).or_default();
+    if let Some(kit) = body["kit"].as_str() {
+        if ids.len() != 1 || !data.series(sid)?.group(class)?.variants.contains_key(kit) {
+            bail!("pick one car for an existing kit");
+        }
+        sc.variants.entry(class.to_string()).or_default().insert(kit.to_string(), ids[0].clone());
+    } else {
+        sc.cars.insert(class.to_string(), ids);
+    }
+    custom::save(&c)?;
+    Ok(json!({"ok": true}))
+}
+
+/// Teams and seats of one class for the name editor. Automatic driver names change every
+/// season, so they are only listed for the season in progress.
+fn field_of(s: &career::SeriesDef, g: &career::GroupDef, save: Option<&career::Save>, custom: &custom::Custom) -> Value {
+    let sc = custom.series.get(&s.id);
+    let save = save.filter(|v| v.series == s.id);
+    let teams: Vec<Value> = (0..g.teams)
+        .map(|r| {
+            let now: Vec<&career::Entry> = save.map(|v| v.season.roster.iter().filter(|e| e.group == g.name && e.rank == r).collect()).unwrap_or_default();
+            let seats: Vec<Value> = (0..g.entries)
+                .map(|i| {
+                    json!({
+                        "own": sc.and_then(|c| c.driver_names.get(&g.name)).and_then(|m| m.get(&format!("{r}:{i}"))),
+                        "now": now.get(i).map(|e| e.name.clone()),
+                        "player": now.get(i).map(|e| e.player).unwrap_or(false),
+                        "nation": sc.and_then(|c| c.driver_nations.get(&g.name)).and_then(|m| m.get(&format!("{r}:{i}"))),
+                    })
+                })
+                .collect();
+            json!({
+                "own": sc.and_then(|c| c.team_names.get(&g.name)).and_then(|m| m.get(&r)),
+                "now": now.first().map(|e| e.team.clone()).unwrap_or_else(|| career::team_name(&s.id, g, r)),
+                "seats": seats,
+            })
+        })
+        .collect();
+    json!(teams)
+}
+
+/// Set or (empty name) clear one team or driver name.
+fn api_custom_names(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
+    if sh.play.lock().unwrap().state == "running" {
+        bail!("finish the current session before renaming");
+    }
+    let paths = sh.paths.lock().unwrap().clone();
+    let sid = body["series"].as_str().ok_or_else(|| anyhow!("missing series"))?;
+    let class = body["class"].as_str().ok_or_else(|| anyhow!("missing class"))?;
+    let rank = body["rank"].as_u64().ok_or_else(|| anyhow!("missing rank"))? as usize;
+    let seat = body["seat"].as_u64().map(|v| v as usize);
+    // these end up in race.ini, so no line breaks or ini punctuation
+    let name: String = body["name"].as_str().unwrap_or("").chars().filter(|c| !c.is_control() && !";[]=".contains(*c)).take(40).collect();
+    let name = name.trim().to_string();
+
+    let mut c = custom::load();
+    let sc = c.series.entry(sid.to_string()).or_default();
+    // a country choice is saved on its own, for one seat
+    if let Some(nation) = body["nation"].as_str() {
+        let i = seat.ok_or_else(|| anyhow!("missing seat"))?;
+        if !nation.is_empty() && !crate::catalog::nation_names().contains(&nation) {
+            bail!("unknown country '{nation}'");
+        }
+        let key = format!("{rank}:{i}");
+        let m = sc.driver_nations.entry(class.to_string()).or_default();
+        if nation.is_empty() {
+            m.remove(&key);
+        } else {
+            m.insert(key, nation.to_string());
+        }
+        if let Ok(mut save) = play::read_save(&paths.save) {
+            if save.series == sid {
+                if let Some(e) = save.season.roster.iter_mut().filter(|e| e.group == class && e.rank == rank).nth(i).filter(|e| !e.player) {
+                    e.nation = nation.to_string();
+                    play::write_save(&paths.save, &save)?;
+                }
+            }
+        }
+        custom::save(&c)?;
+        return Ok(json!({"ok": true}));
+    }
+    match seat {
+        None => {
+            let m = sc.team_names.entry(class.to_string()).or_default();
+            if name.is_empty() {
+                m.remove(&rank);
+            } else if m.iter().any(|(r, n)| *r != rank && *n == name) {
+                bail!("another team is already called '{name}'");
+            } else {
+                m.insert(rank, name.clone());
+            }
+        }
+        Some(i) => {
+            let key = format!("{rank}:{i}");
+            if !name.is_empty() && sc.driver_names.iter().any(|(cl, m)| m.iter().any(|(k, n)| *n == name && (cl != class || *k != key))) {
+                bail!("there is already a driver called '{name}'");
+            }
+            let m = sc.driver_names.entry(class.to_string()).or_default();
+            if name.is_empty() {
+                m.remove(&key);
+            } else {
+                m.insert(key, name.clone());
+            }
+        }
+    }
+
+    // the season in progress is renamed too
+    if let Ok(mut save) = play::read_save(&paths.save) {
+        if save.series == sid {
+            let mut data = play::load_data()?;
+            // defaults for a cleared box come from the data with the new choices applied
+            if let Some(g) = data.series.iter_mut().find(|s| s.id == sid).and_then(|s| s.groups.iter_mut().find(|g| g.name == class)) {
+                g.driver_names = c.series[sid].driver_names.get(class).cloned().unwrap_or_default();
+                if name.is_empty() && seat.is_none() {
+                    g.team_names = play::load_builtin_team_names(sid, class)?;
+                }
+            }
+            let series = data.series(sid)?;
+            let g = series.group(class)?;
+            let new = if !name.is_empty() {
+                name.clone()
+            } else if let Some(i) = seat {
+                let auto = career::generate_roster(series, save.year, &save.player, &save.group, save.rank, &|_| vec!["-".to_string()], &|_| Vec::new())?;
+                auto.iter().filter(|e| e.group == class && e.rank == rank).nth(i).map(|e| e.name.clone()).ok_or_else(|| anyhow!("no such seat"))?
+            } else {
+                career::team_name(sid, g, rank)
+            };
+            career::rename_in_save(&mut save, class, rank, seat, &new)?;
+            play::write_save(&paths.save, &save)?;
+        }
+    }
     custom::save(&c)?;
     Ok(json!({"ok": true}))
 }
