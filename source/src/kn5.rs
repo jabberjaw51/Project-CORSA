@@ -563,6 +563,7 @@ fn transform_normal(n: [f32; 3], m: &[f32; 16]) -> [f32; 3] {
 struct InsertRule {
     file: String,
     insert_in: Option<String>,
+    insert_after: Option<String>,
     offset: [f32; 3],
     rotation: [f32; 3],
     scale: [f32; 3],
@@ -827,6 +828,7 @@ fn parse_ext_config_into(
                             out.inserts.push(InsertRule {
                                 file: ins_file.clone(),
                                 insert_in: Some(target.to_string()),
+                                insert_after: None,
                                 offset: [if is_right { -off } else { off }, 0.0, 0.0],
                                 rotation: [if is_right { 180.0 } else { 0.0 }, 0.0, 0.0],
                                 scale: [sx, syz, syz],
@@ -849,7 +851,9 @@ fn parse_ext_config_into(
                 let ins_file = ins.trim().trim_matches('"').to_string();
                 if !ins_file.is_empty() {
                     let insert_in = kv_get(&kvs, "INSERT_IN")
-                        .or_else(|| kv_get(&kvs, "INSERT_AFTER"))
+                        .map(|s| s.trim().trim_matches('"').to_string())
+                        .filter(|s| !s.is_empty());
+                    let insert_after = kv_get(&kvs, "INSERT_AFTER")
                         .map(|s| s.trim().trim_matches('"').to_string())
                         .filter(|s| !s.is_empty());
                     let offset = kv_get(&kvs, "OFFSET")
@@ -864,6 +868,7 @@ fn parse_ext_config_into(
                     out.inserts.push(InsertRule {
                         file: ins_file,
                         insert_in,
+                        insert_after,
                         offset,
                         rotation,
                         scale,
@@ -1253,14 +1258,21 @@ fn matches_any(patterns: &[String], name: &str) -> bool {
     patterns.iter().any(|p| csp_match(p, name))
 }
 
-fn collect_node_transforms(node: &Kn5Node, parent: &[f32; 16], map: &mut HashMap<String, [f32; 16]>) {
+fn collect_node_transforms(
+    node: &Kn5Node,
+    parent: &[f32; 16],
+    world_map: &mut HashMap<String, [f32; 16]>,
+    parent_map: &mut HashMap<String, [f32; 16]>,
+) {
     let world = match &node.kind {
         Kn5NodeKind::Dummy(m) => mat4_mul(m, parent),
         Kn5NodeKind::Mesh(_) => *parent,
     };
-    map.entry(node.name.to_ascii_lowercase()).or_insert(world);
+    let key = node.name.to_ascii_lowercase();
+    world_map.entry(key.clone()).or_insert(world);
+    parent_map.entry(key).or_insert(*parent);
     for ch in &node.children {
-        collect_node_transforms(ch, &world, map);
+        collect_node_transforms(ch, &world, world_map, parent_map);
     }
 }
 
@@ -1657,8 +1669,17 @@ fn compute_robust_bbox(bounds: &[([f32; 3], [f32; 3], usize)]) -> [f32; 6] {
     if bbox[0].is_finite() { bbox } else { default_bbox }
 }
 
+fn is_static_rim_node(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_uppercase().as_str(),
+        "RIM_LF" | "RIM_RF" | "RIM_LR" | "RIM_RR"
+    )
+}
+
 fn emit_node(node: &Kn5Node, parent: &[f32; 16], ctx: &mut EmitCtx<'_>) {
-    if !node.active || is_static_hidden_name(&node.name) || matches_any(ctx.hide_patterns, &node.name) {
+    // At standstill (showroom), AC's blurred_objects system forces static RIM_LF..RR active even if exported inactive.
+    let active = node.active || is_static_rim_node(&node.name);
+    if !active || is_static_hidden_name(&node.name) || matches_any(ctx.hide_patterns, &node.name) {
         return;
     }
     let world = match &node.kind {
@@ -1778,9 +1799,12 @@ pub fn build_showroom_car_opts(
         parse_ext_config_into(&car_dir.join("skins").join(skin).join("ext_config.ini"), &car_dir, &primary_name, skin, &mut csp, 0);
     }
 
-    // Collect world transforms of every node in the primary KN5 so INSERT_IN targets work cleanly.
+    // Collect world & parent transforms of every node in the primary KN5:
+    // - INSERT_IN attaches as a child of the target (uses target's world transform)
+    // - INSERT_AFTER attaches as a sibling of the target (uses target's parent transform)
     let mut node_transforms: HashMap<String, [f32; 16]> = HashMap::new();
-    collect_node_transforms(&primary.root, &IDENTITY, &mut node_transforms);
+    let mut parent_transforms: HashMap<String, [f32; 16]> = HashMap::new();
+    collect_node_transforms(&primary.root, &IDENTITY, &mut node_transforms, &mut parent_transforms);
 
     // Master texture pool: start with primary KN5 embedded textures
     let mut tex_pool: HashMap<String, Vec<u8>> = std::mem::take(&mut primary.textures);
@@ -1797,11 +1821,13 @@ pub fn build_showroom_car_opts(
         for (k, v) in std::mem::take(&mut ins_kn5.textures) {
             tex_pool.entry(k).or_insert(v);
         }
-        let anchor = rule
-            .insert_in
-            .as_ref()
-            .and_then(|target| node_transforms.get(&target.to_ascii_lowercase()).copied())
-            .unwrap_or(IDENTITY);
+        let anchor = if let Some(ref target) = rule.insert_in {
+            node_transforms.get(&target.to_ascii_lowercase()).copied().unwrap_or(IDENTITY)
+        } else if let Some(ref target) = rule.insert_after {
+            parent_transforms.get(&target.to_ascii_lowercase()).copied().unwrap_or(IDENTITY)
+        } else {
+            IDENTITY
+        };
         let local_trs = mat4_trs(rule.offset, rule.rotation, rule.scale);
         let world = mat4_mul(&local_trs, &anchor);
         inserted_kn5s.push((ins_kn5, world));
@@ -2170,7 +2196,7 @@ pub fn pack_model_and_textures(
 // ------------------------------------------------------------------ On-disk mini 3D cache
 
 const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
-const DISK_CACHE_VER: u32 = 7;
+const DISK_CACHE_VER: u32 = 8;
 const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
 const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -3016,5 +3042,48 @@ mod tests {
         let sy = bb[4] - bb[1];
         assert!(sy < 2.2 && sy > 0.8, "expected normal car height without 7m outlier, got bbox={bb:?}");
         assert!(cx.abs() < 0.3, "expected centered X without -2.75m outlier, got bbox={bb:?}");
+    }
+
+    #[test]
+    fn real_bmw_inactive_rims_and_insert_after_transforms_work() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        // 1. BMW M4 GT4: RIM_LF..RR exported inactive in KN5 must still render
+        if ac.join("content/cars/gt4_bmw_m4/bmw_m4.kn5").is_file() {
+            let built = build_showroom_car(ac, "gt4_bmw_m4", "").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let rim_cnt = hdr["meshes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["name"].as_str().map(|s| s.starts_with("RIM_")).unwrap_or(false))
+                .count();
+            assert!(rim_cnt >= 4, "expected static RIM_LF..RR meshes to render, got {rim_cnt}");
+        }
+        // 2. BMW M3 Evo DTM: INSERT_AFTER=DISC_LF must keep BBS20 wheels centered on the car (not offset by DISC_LF)
+        if ac.join("content/cars/t78_m3evo89_dtm/t78_m3evo89_lodA.kn5").is_file() {
+            let built = build_showroom_car(ac, "t78_m3evo89_dtm", "13_agoeser").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let bb: Vec<f64> = hdr["bbox"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            let cx = (bb[0] + bb[3]) * 0.5;
+            assert!(cx.abs() < 0.25, "expected M3 DTM wheels centered via INSERT_AFTER parent, got bbox={bb:?}");
+        }
+        // 3. BMW M1 Rally: INSERT_AFTER=WHEEL_LF keeps copiloto inside cabin instead of on the hood
+        if ac.join("content/cars/rfc_bmw_m1_rally/bmwm1.kn5").is_file() {
+            let built = build_showroom_car(ac, "rfc_bmw_m1_rally", "").unwrap();
+            let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+            let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+            let bin = &built.payload[4 + hlen..];
+            let cop = hdr["meshes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["name"].as_str().map(|s| s.to_ascii_lowercase().contains("copilote")).unwrap_or(false))
+                .expect("expected copiloto mesh");
+            let v_off = cop["v_off"].as_u64().unwrap() as usize;
+            let z = f32::from_le_bytes(bin[v_off + 8..v_off + 12].try_into().unwrap());
+            assert!(z < 0.9, "expected copiloto seated inside cabin (z < 0.9), not on front wheel/hood, got z={z}");
+        }
     }
 }
