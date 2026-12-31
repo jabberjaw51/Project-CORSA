@@ -679,7 +679,8 @@ a,code{color:#ffd23c}
 .cm-det-vis .gt-3d-btn.on{background:#ffd23c;border-color:#ffd23c;color:#111}
 .cm-det-vis .gt-skin-pill{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.76);border:1px solid rgba(255,255,255,.22);padding:2px 8px;font-size:11px;color:#e8edf5;z-index:3;pointer-events:none;max-width:58%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cm-det-vis .gt-3d-hint{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.64);border:1px solid rgba(255,255,255,.16);padding:2px 7px;font-size:9.5px;color:var(--dim);z-index:3;pointer-events:none}
-.cm-det-vis .gt-3d-playpause{position:absolute;right:8px;bottom:32px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;padding:0;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.32);color:#e8edf5;font-size:10px;line-height:1;cursor:pointer;backdrop-filter:blur(4px);transition:border-color .12s,color .12s,background .12s}
+.cm-det-vis .gt-3d-spin-ctrl{position:absolute;right:8px;bottom:32px;z-index:4;display:inline-flex;align-items:center;gap:4px}
+.cm-det-vis .gt-3d-playpause{display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;padding:0;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.32);color:#e8edf5;font-size:11px;line-height:1;cursor:pointer;backdrop-filter:blur(4px);transition:border-color .12s,color .12s,background .12s}
 .cm-det-vis .gt-3d-playpause:hover{border-color:#ffd23c;color:#ffd23c}
 .cm-det-vis .gt-3d-playpause.paused{background:#ffd23c;border-color:#ffd23c;color:#111}
 .cm-det-vis .qr-nav{width:26px;height:44px;font-size:18px}
@@ -736,7 +737,8 @@ a,code{color:#ffd23c}
 .su-new-bar input{flex:1;min-width:160px;padding:7px 10px;font-size:13px}
 .su-new-bar .btn,.su-new-bar .btn.ghost{padding:7px 14px;font-size:11.5px;clip-path:none}
 .gt-visual .gt-3d-hint{position:absolute;right:14px;bottom:12px;background:rgba(0,0,0,.64);border:1px solid rgba(255,255,255,.18);padding:3px 9px;font-size:10.5px;letter-spacing:.06em;color:var(--dim);z-index:3;pointer-events:none}
-.gt-visual .gt-3d-playpause{position:absolute;right:14px;bottom:42px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:30px;height:26px;padding:0;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.32);color:#e8edf5;font-size:11px;line-height:1;cursor:pointer;backdrop-filter:blur(4px);transition:border-color .12s,color .12s,background .12s}
+.gt-visual .gt-3d-spin-ctrl{position:absolute;right:14px;bottom:42px;z-index:4;display:inline-flex;align-items:center;gap:5px}
+.gt-visual .gt-3d-playpause{display:inline-flex;align-items:center;justify-content:center;width:30px;height:26px;padding:0;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.32);color:#e8edf5;font-size:12px;line-height:1;cursor:pointer;backdrop-filter:blur(4px);transition:border-color .12s,color .12s,background .12s}
 .gt-visual .gt-3d-playpause:hover{border-color:#ffd23c;color:#ffd23c}
 .gt-visual .gt-3d-playpause.paused{background:#ffd23c;border-color:#ffd23c;color:#111}
 .gt-skin-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:4;width:42px;height:68px;background:rgba(8,10,14,.62);border:1px solid rgba(255,255,255,.28);color:#fff;font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px);transition:background .12s,border-color .12s,color .12s,opacity .12s}
@@ -1589,6 +1591,7 @@ const I18N = {
     showroom_btn_2d: "2D",
     showroom_pause_btn: "Pause",
     showroom_play_btn: "Play",
+    showroom_reverse_spin: "Reverse rotation direction",
     showroom_preset_studio: "Studio",
     showroom_preset_redux: "Redux",
     showroom_preset_neon: "Neon",
@@ -2280,6 +2283,7 @@ const I18N = {
     showroom_btn_2d: "2D",
     showroom_pause_btn: "Pausar",
     showroom_play_btn: "Girar",
+    showroom_reverse_spin: "Inverter sentido da rotação",
     showroom_preset_studio: "Estúdio",
     showroom_preset_redux: "Redux",
     showroom_preset_neon: "Neon",
@@ -5885,7 +5889,8 @@ function garageScreen() {
         <span class="gt-skin-pill">${esc(curSkin.name)}</span>
         ${use3d ? (() => {
           const pz = SHOWROOM.isPaused();
-          return `<button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="gt-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button>`;
+          const rv = SHOWROOM.getSpinDir() < 0;
+          return `<div class="gt-3d-spin-ctrl"><button type="button" class="gt-3d-playpause" id="gt-3d-spindir" data-sr-spindir="1" title="${esc(t("showroom_reverse_spin"))}">${rv ? "↺" : "↻"}</button><button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="gt-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button></div>`;
         })() : ""}
         <span class="gt-3d-hint" id="gt-3d-hint">${esc(isCarAutoEncrypted2d(sel.id) ? t("showroom_encrypted_2d_hint") : locked2d ? t("showroom_locked_2d_hint") : use3d ? t("showroom_loading") : t("garage_stage_2d"))}</span>
       </div>
@@ -6383,6 +6388,8 @@ function wireGarage() {
   });
   const ppBtn = $("#gt-3d-playpause");
   if (ppBtn) ppBtn.onclick = (e) => { e.stopPropagation(); SHOWROOM.togglePause(); syncShowroomPauseButtons(); };
+  const sdBtn = $("#gt-3d-spindir");
+  if (sdBtn) sdBtn.onclick = (e) => { e.stopPropagation(); SHOWROOM.toggleSpinDir(); syncShowroomPauseButtons(); };
   const cbtn = $("#gt-content-btn");
   if (cbtn) cbtn.onclick = () => openCarContentModal(G.carId, G.skinId || "");
   const tbtn = $("#gt-transfer-btn");
@@ -6527,7 +6534,8 @@ async function openCarContentModal(carId, skinId, ctxOpts) {
               ${skinObj.name ? `<span class="gt-skin-pill">${esc(skinObj.name)}</span>` : ""}
               ${mode3d ? (() => {
                 const pz = SHOWROOM.isPaused();
-                return `<button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="cd-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button>`;
+                const rv = SHOWROOM.getSpinDir() < 0;
+                return `<div class="gt-3d-spin-ctrl"><button type="button" class="gt-3d-playpause" id="cd-3d-spindir" data-sr-spindir="1" title="${esc(t("showroom_reverse_spin"))}">${rv ? "↺" : "↻"}</button><button type="button" class="gt-3d-playpause ${pz ? "paused" : ""}" id="cd-3d-playpause" data-sr-playpause="1" title="${esc(t(pz ? "ctx_resume_3d" : "ctx_pause_3d"))}">${pz ? "▶" : "❚❚"}</button></div>`;
               })() : ""}
               <span class="gt-3d-hint" id="cd-3d-hint">${esc(mode3d ? t("showroom_loading") : isCarAutoEncrypted2d(carId) ? t("showroom_encrypted_2d_hint") : t("garage_stage_2d"))}</span>
             </div>
@@ -6579,10 +6587,11 @@ async function openCarContentModal(carId, skinId, ctxOpts) {
         </div>
       `);
 
-      const b3 = $("#cd-mode-3d"), b2 = $("#cd-mode-2d"), cdPp = $("#cd-3d-playpause");
+      const b3 = $("#cd-mode-3d"), b2 = $("#cd-mode-2d"), cdPp = $("#cd-3d-playpause"), cdSd = $("#cd-3d-spindir");
       if (b3) b3.onclick = () => { DET_3D_PREF = true; mode3d = true; renderDetModal(); };
       if (b2) b2.onclick = () => { DET_3D_PREF = false; mode3d = false; SHOWROOM.pause(); renderDetModal(); };
       if (cdPp) cdPp.onclick = (e) => { e.stopPropagation(); SHOWROOM.togglePause(); syncShowroomPauseButtons(); };
+      if (cdSd) cdSd.onclick = (e) => { e.stopPropagation(); SHOWROOM.toggleSpinDir(); syncShowroomPauseButtons(); };
       const sp = $("#cd-sk-prev"), sn = $("#cd-sk-next");
       if (sp) sp.onclick = () => { if (skinIdx > 0) { curSkin = skins[skinIdx - 1].id; renderDetModal(); } };
       if (sn) sn.onclick = () => { if (skinIdx < skins.length - 1) { curSkin = skins[skinIdx + 1].id; renderDetModal(); } };
@@ -7279,6 +7288,7 @@ const SHOWROOM = (() => {
   let yaw = 0.62, pitch = 0.19, dist = 5.4, baseDist = 5.4;
   let targetY = 0.55;
   let dragging = false, manualPause = false, lastX = 0, lastY = 0;
+  let spinDir = (() => { try { return localStorage.getItem("pc_sr_spindir") === "-1" ? -1 : 1; } catch (_) { return 1; } })();
   let carLocs = null;
 
   const FULLSCR_VS = `#version 300 es
@@ -8502,7 +8512,7 @@ void main() {
     lastT = now;
 
     // Continuously rotate unless paused manually or actively dragging the mouse
-    if (!dragging && !manualPause) yaw += dt * 0.24;
+    if (!dragging && !manualPause) yaw += dt * 0.24 * spinDir;
 
     // Render with 1.5x supersampling floor on 1080p displays (clamped to 2x) for razor-smooth car edges
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
@@ -8973,6 +8983,16 @@ void main() {
     return manualPause;
   }
 
+  function toggleSpinDir() {
+    spinDir = -spinDir;
+    try { localStorage.setItem("pc_sr_spindir", String(spinDir)); } catch (_) {}
+    return spinDir;
+  }
+
+  function getSpinDir() {
+    return spinDir;
+  }
+
   function setPreset(p) {
     preset = (p === 1 || p === 2) ? p : 0;
     shadowDirty = true;
@@ -8984,15 +9004,20 @@ void main() {
     return preset;
   }
 
-  return { mount, pause, togglePause, isPaused, setPreset, getPreset };
+  return { mount, pause, togglePause, isPaused, toggleSpinDir, getSpinDir, setPreset, getPreset };
 })();
 
 function syncShowroomPauseButtons() {
   const pz = SHOWROOM.isPaused();
+  const rv = SHOWROOM.getSpinDir() < 0;
   document.querySelectorAll("[data-sr-playpause]").forEach((btn) => {
     btn.classList.toggle("paused", pz);
     btn.title = t(pz ? "ctx_resume_3d" : "ctx_pause_3d");
     btn.textContent = pz ? "▶" : "❚❚";
+  });
+  document.querySelectorAll("[data-sr-spindir]").forEach((btn) => {
+    btn.title = t("showroom_reverse_spin");
+    btn.textContent = rv ? "↺" : "↻";
   });
 }
 
