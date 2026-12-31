@@ -328,6 +328,7 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/brand/icon") => api_brand_icon(&body),
         ("POST", "/api/car/force-2d") => api_car_force_2d(&body),
         ("POST", "/api/car/hidden") => api_car_hidden(&body),
+        ("POST", "/api/car/nation-popular") => api_car_nation_popular(&body),
         ("POST", "/api/car/open-folder") => api_open_car_folder(sh, &body),
         ("POST", "/api/car/open-showroom") => api_open_ac_showroom(sh, &body),
         ("POST", "/api/car/open-cm-showroom") => api_open_cm_showroom(sh, &body),
@@ -888,6 +889,8 @@ fn state(sh: &Arc<Shared>) -> Result<Value> {
         "force_2d_cars": cfg.force_2d_cars,
         "hidden_cars": cfg.hidden_cars,
         "unhidden_cars": cfg.unhidden_cars,
+        "nation_popular_add": cfg.nation_popular_add,
+        "nation_popular_remove": cfg.nation_popular_remove,
         "showroom_3d": cfg.showroom_3d,
         "garage_sort": cfg.garage_sort,
         "garage_mode": cfg.garage_mode,
@@ -2986,6 +2989,40 @@ fn api_car_hidden(body: &Value) -> Result<Value> {
     }
     play::save_config(&cfg)?;
     Ok(json!({ "ok": true, "hidden_cars": cfg.hidden_cars, "unhidden_cars": cfg.unhidden_cars }))
+}
+
+fn api_car_nation_popular(body: &Value) -> Result<Value> {
+    let id = body["id"].as_str().unwrap_or("").trim();
+    if !safe_segment(id) {
+        bail!("invalid car id");
+    }
+    let country = body["country"].as_str().unwrap_or("Brazil").trim();
+    if country.is_empty() || country.len() > 64 {
+        bail!("invalid country");
+    }
+    let include = body["include"].as_bool().unwrap_or(true);
+    let mut cfg = play::load_config();
+    let add_list = cfg.nation_popular_add.entry(country.to_string()).or_default();
+    let rem_list = cfg.nation_popular_remove.entry(country.to_string()).or_default();
+    if include {
+        rem_list.retain(|x| x != id);
+        if !add_list.iter().any(|x| x == id) {
+            add_list.push(id.to_string());
+        }
+    } else {
+        add_list.retain(|x| x != id);
+        if !rem_list.iter().any(|x| x == id) {
+            rem_list.push(id.to_string());
+        }
+    }
+    cfg.nation_popular_add.retain(|_, v| !v.is_empty());
+    cfg.nation_popular_remove.retain(|_, v| !v.is_empty());
+    play::save_config(&cfg)?;
+    Ok(json!({
+        "ok": true,
+        "nation_popular_add": cfg.nation_popular_add,
+        "nation_popular_remove": cfg.nation_popular_remove
+    }))
 }
 
 fn api_open_car_folder(sh: &Arc<Shared>, body: &Value) -> Result<Value> {

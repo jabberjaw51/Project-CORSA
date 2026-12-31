@@ -638,6 +638,10 @@ a,code{color:#ffd23c}
 .gt-sr-node .bnm{font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:rgba(235,240,248,.88);text-shadow:0 2px 6px rgba(0,0,0,.95);margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gt-sr-node:hover .bnm{color:#ffd23c}
 .gt-sr-node .bcnt{font-size:10.5px;color:rgba(205,214,228,.7);text-shadow:0 1px 4px rgba(0,0,0,.95)}
+.gt-sr-node.nation-pop .logo svg{width:92px;height:74px;filter:drop-shadow(0 6px 16px rgba(0,0,0,.85));transition:transform .18s}
+.gt-sr-node.nation-pop:hover .logo svg{transform:scale(1.08)}
+.gt-sr-node.nation-pop .bnm{color:#ffe47a}
+.gt-sr-node.nation-pop:hover .bnm{color:#fff}
 
 .gt-show{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .gt-stage{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(320px,1fr);gap:24px;padding:18px 28px 14px;max-width:1520px;width:100%;margin:0 auto;overflow:auto}
@@ -1755,6 +1759,10 @@ const I18N = {
     garage_back_to_country: "‹ Back to {country}",
     garage_country_unknown: "Unknown",
     garage_country_showroom: "{country} Showroom",
+    garage_nation_popular: "Popular in Nation",
+    garage_nation_popular_sub: "Popular everyday cars on the streets of {country}",
+    ctx_nation_pop_add: "Add to Popular in Nation ({country})",
+    ctx_nation_pop_rem: "Remove from Popular in Nation ({country})",
     garage_brands_cars_cnt: "{b} brand(s) · {c} car(s)",
     garage_style_h: "Garage layout style",
     garage_style_sub: "Choose whether the Garage opens listing all Brands directly or grouped by Country Showrooms (Gran Turismo style).",
@@ -2441,6 +2449,10 @@ const I18N = {
     garage_back_to_country: "‹ Voltar para {country}",
     garage_country_unknown: "Desconhecidas",
     garage_country_showroom: "Showroom — {country}",
+    garage_nation_popular: "Populares da Nação",
+    garage_nation_popular_sub: "Carros populares nas ruas — {country}",
+    ctx_nation_pop_add: "Adicionar a Populares da Nação ({country})",
+    ctx_nation_pop_rem: "Remover de Populares da Nação ({country})",
     garage_brands_cars_cnt: "{b} marca(s) · {c} carro(s)",
     garage_style_h: "Estilo da Garagem",
     garage_style_sub: "Escolha se a Garagem abre listando todas as Marcas direto ou organizada em Showrooms por País (estilo Gran Turismo).",
@@ -4906,6 +4918,136 @@ function garageBrandCountryMap() {
   return res;
 }
 
+const NATION_POPULAR_KEY = "__nation_popular__";
+const NATION_POPULAR_COUNTRIES = ["Brazil"];
+
+function nationPopularSupported(country) {
+  return NATION_POPULAR_COUNTRIES.includes(country);
+}
+
+const _npNorm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const _NP_RACE_EX = /\b(gt1|gt2|gt3|gt4|gt300|gt500|gtp|lmp\d?|lmh|f1|formula|wrc|r5|rally\d?|rx|rallycross|tcr|wtcc|wtcr|btcc|dtm|stcc|etcc|jtc|lms|trophy|hillclimb|hill\s*climb|pikes\s*peak|time\s*attack|copa\s*marcas|copa\s*onix|copa\s*oxix|turismo|nardo|dekon|twincup|super\s*cup|kit\s*car|s1600|s2000|trackday|stock\s*car|nascar|indy|clio\s*cup|megane\s*cup|polo\s*cup|golf\s*cup|scirocco\s*cup|swift\s*cup|fiesta\s*cup|a4\s*b5\s*st)\b/i;
+
+function isBrazilPopularAuto(c) {
+  if (!c) return false;
+  const brand = _npNorm(c.brand || c.raw_brand);
+  const name = _npNorm(c.name);
+  const id = _npNorm(c.id).replace(/_/g, " ");
+  const txt = `${brand} ${name} ${id}`;
+  if (_NP_RACE_EX.test(txt)) return false;
+
+  if (/\bchevrolet\b|\bgm\b/.test(brand)) {
+    if (/\b(corvair|camaro|corvette|impala|chevelle|nova|el\s*camino|bel\s*air|ss\s*nascar)\b/.test(txt)) return false;
+    return /\b(opala|caravan|comodoro|diplomata|chevette|monza|kadett|kadete|omega|corsa|celta|onix|prisma|astra|vectra|cruze|s10|s-10|montana|tracker|spin|cobalt|agile|meriva|zafira|blazer|d20|d-20|veraneio|marajo|classic)\b/.test(txt);
+  }
+  if (/\bvolkswagen\b|\bvw\b/.test(brand)) {
+    if (/\b(beetle|new\s*beetle|karmann|touareg|phaeton|arteon|corrado)\b/.test(txt) && !/\bfusca\b/.test(txt)) return false;
+    return /\b(gol|saveiro|fusca|kombi|brasilia|passat|jetta|polo|golf|virtus|scirocco|voyage|parati|santana|quantum|fox|crossfox|spacefox|nivus|t-cross|tcross|taos|amarok|bora|sp2)\b/.test(txt)
+      || /\bup!\b|\bvw\s+up\b|\bvolkswagen\s+up\b/.test(txt);
+  }
+  if (/\bfiat\b/.test(brand)) {
+    if (/\b(126p?|805|coupe|abarth\s*500\s*assetto|500\s*assetto|x1\/9|barchetta|dino|131\s*abarth)\b/.test(txt)) return false;
+    return /\b(uno|palio|tipo|125\s*multicarga|multicarga|mobi|argo|cronos|strada|toro|punto|bravo|stilo|siena|marea|tempra|elba|premio|fiorino|147|pulse|fastback|idea|linea|doblo)\b/.test(txt);
+  }
+  if (/\bhonda\b/.test(brand)) {
+    if (/\b(nsx|s2000|s660|s800|integra|prelude|crx|cr-x|cr-z|beat|hsv|ra\d+)\b/.test(txt)) return false;
+    return /\b(civic|fit|city|hr-v|hrv|cr-v|crv|accord|wr-v|wrv)\b/.test(txt);
+  }
+  if (/\btoyota\b/.test(brand)) {
+    if (/\b(ae86|levin|trueno|supra|celica|mr2|chaser|cresta|mark\s*ii|soarer|aristo|altezza|gt86|gr86|86|eagle|ts0\d0|prius)\b/.test(txt)) return false;
+    return /\b(corolla|hilux|sw4|etios|yaris|fielder|rav4|bandeirante|camry)\b/.test(txt);
+  }
+  if (/\bhyundai\b/.test(brand)) {
+    if (/\b(i20|genesis|tiburon|n\s*vision|rm\d+)\b/.test(txt)) return false;
+    return /\b(hb20|azera|i30|sonata|elantra|creta|tucson|ix35|santa\s*fe|veloster)\b/.test(txt);
+  }
+  if (/\brenault\b/.test(brand)) {
+    if (/\b(r5\s*turbo|5\s*turbo|alpine|r\.?s\.?\s*01|spider|espace\s*f1|clio\s*rs\s*cup)\b/.test(txt)) return false;
+    return /\b(clio|sandero|logan|kwid|duster|oroch|megane|fluence|captur|scenic|twingo|kangoo|kardian|symbol)\b/.test(txt);
+  }
+  if (/\baudi\b/.test(brand)) {
+    if (/\b(quattro\s*s1|sport\s*quattro|r8|r10|r15|r18|tt|rs6|rs7|rs5|rs4|rs2|s4|s5|s6|s7|s8|a5|a6|a7|a8|e-tron|v8)\b/.test(txt)) return false;
+    return /\b(a1|s1|a3|s3|rs3|a4|q3)\b/.test(txt);
+  }
+  if (/\bford\b/.test(brand)) {
+    if (/\b(gt40|mustang|shelby|cobra|rs200|capri|sierra|mondeo|falcon|bronco|f-150|raptor|transit|escort\s*rs1600|escort\s*mk1|escort\s*mk2)\b/.test(txt)) return false;
+    return /\b(ka|fiesta|focus|escort|corcel|del\s*rey|belina|pampa|ecosport|fusion|ranger|f-1000|f1000|f-250|f250|verona|versailles)\b/.test(txt);
+  }
+  if (/\bpeugeot\b/.test(brand)) {
+    if (/\b(t16|905|908|9x8|205|405|rcz|oxygene)\b/.test(txt)) return false;
+    return /\b(206|207|208|306|307|308|408|2008|3008)\b/.test(txt);
+  }
+  if (/\bcitroen\b/.test(brand)) {
+    if (/\b(gt\s*by|bx|cx|ds\s*21|2cv|sm|saxo|c-elysee)\b/.test(txt)) return false;
+    return /\b(c3|c4|xsara|picasso|ds3)\b/.test(txt);
+  }
+  if (/\bnissan\b/.test(brand)) {
+    if (/\b(gt-?r|skyline|silvia|fairlady|350z|370z|300zx|240sx|180sx|200sx|stagea|laurel|cefiro|r390|r89|r90|r92)\b/.test(txt)) return false;
+    return /\b(march|versa|kicks|sentra|frontier|tiida|livina)\b/.test(txt);
+  }
+  if (/\bjeep\b/.test(brand)) {
+    return /\b(renegade|compass|commander|wrangler)\b/.test(txt);
+  }
+  if (/\bkia\b/.test(brand)) {
+    return /\b(cerato|picanto|soul|sportage|sorento)\b/.test(txt);
+  }
+  if (/\bmitsubishi\b/.test(brand)) {
+    if (/\b(evo|evolution|3000gt|gto|fto|starion|galant|eclipse(?!\s*cross))\b/.test(txt)) return false;
+    return /\b(l200|triton|pajero|asx|outlander|eclipse\s*cross)\b/.test(txt);
+  }
+  if (/\bsuzuki\b/.test(brand)) {
+    if (/\b(escudo|cappuccino|alto|hayabusa|gsx)\b/.test(txt)) return false;
+    return /\b(jimny|vitara|grand\s*vitara|swift)\b/.test(txt);
+  }
+  return false;
+}
+
+function isNationPopularCar(c, country) {
+  if (!c || !country) return false;
+  const rem = (S && S.nation_popular_remove && S.nation_popular_remove[country]) || [];
+  if (rem.includes(c.id)) return false;
+  const add = (S && S.nation_popular_add && S.nation_popular_add[country]) || [];
+  if (add.includes(c.id)) return true;
+  if (country === "Brazil") return isBrazilPopularAuto(c);
+  return false;
+}
+
+function nationPopularCars(country, withSearch) {
+  if (!nationPopularSupported(country)) return [];
+  const q = withSearch ? G.search.trim().toLowerCase() : "";
+  const popLbl = t("garage_nation_popular").toLowerCase();
+  const ctLbl = displayBrandCountry(country).toLowerCase();
+  return garageVisibleCars().filter((c) => {
+    if (!isNationPopularCar(c, country)) return false;
+    if (q && !(popLbl + " " + ctLbl + " " + c.name + " " + c.id + " " + (c.brand || "") + " " + (c.raw_brand || "")).toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function nationPopularLogoSvg(country) {
+  if (country === "Brazil") {
+    return `<svg viewBox="0 0 110 88" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient id="npGold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#ffe78a"/>
+          <stop offset="50%" stop-color="#ffd23c"/>
+          <stop offset="100%" stop-color="#b88412"/>
+        </linearGradient>
+        <linearGradient id="npGrn" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#00a859"/>
+          <stop offset="100%" stop-color="#006d38"/>
+        </linearGradient>
+      </defs>
+      <path d="M55 4 L99 18 L99 48 C99 67 80 79 55 85 C30 79 11 67 11 48 L11 18 Z" fill="url(#npGrn)" stroke="url(#npGold)" stroke-width="3.2"/>
+      <polygon points="55,15 90,44 55,73 20,44" fill="#ffdf00" opacity="0.96"/>
+      <circle cx="55" cy="44" r="17.5" fill="#002776"/>
+      <path d="M38.5 41.5 Q55 35 71.5 45.5" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
+      <polygon points="55,30 57.1,36.1 63.6,36.1 58.3,39.8 60.3,45.9 55,42.2 49.7,45.9 51.7,39.8 46.4,36.1 52.9,36.1" fill="#ffd23c" transform="translate(0,11) scale(0.68) translate(26,20)"/>
+    </svg>`;
+  }
+  return `<svg viewBox="0 0 110 88" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M55 4 L99 18 L99 48 C99 67 80 79 55 85 C30 79 11 67 11 48 L11 18 Z" fill="#1e2430" stroke="#ffd23c" stroke-width="3"/></svg>`;
+}
+
 function garageCountries() {
   const bMap = garageBrandCountryMap();
   const q = G.search.trim().toLowerCase();
@@ -4916,9 +5058,19 @@ function garageCountries() {
     const ctLabel = displayBrandCountry(ct);
     if (q && !(ct + " " + ctLabel + " " + b + " " + c.name + " " + c.id).toLowerCase().includes(q)) continue;
     let e = m.get(ct);
-    if (!e) { e = { brands: new Set(), cars: 0 }; m.set(ct, e); }
+    if (!e) { e = { brands: new Set(), cars: 0, ids: new Set() }; m.set(ct, e); }
     e.brands.add(b);
-    e.cars++;
+    if (!e.ids.has(c.id)) { e.ids.add(c.id); e.cars++; }
+  }
+  for (const ct of NATION_POPULAR_COUNTRIES) {
+    const popList = nationPopularCars(ct, !!q);
+    if (!popList.length) continue;
+    let e = m.get(ct);
+    if (!e) { e = { brands: new Set(), cars: 0, ids: new Set() }; m.set(ct, e); }
+    e.brands.add(t("garage_nation_popular"));
+    for (const c of popList) {
+      if (!e.ids.has(c.id)) { e.ids.add(c.id); e.cars++; }
+    }
   }
   return [...m.entries()].sort((a, b) => {
     const ua = isUnknownBrandCountry(a[0]) ? 1 : 0, ub = isUnknownBrandCountry(b[0]) ? 1 : 0;
@@ -4991,7 +5143,11 @@ function garageFilteredCars() {
   }
   const pool = G.mode === "hidden" ? garageHiddenCars() : garageVisibleCars();
   const filtered = pool.filter((c) => {
-    if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null && (c.brand || t("other_brand")) !== G.brand) return false;
+    if (G.mode === "countries" && G.brand === NATION_POPULAR_KEY && G.country !== null) {
+      if (!isNationPopularCar(c, G.country)) return false;
+    } else if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null && (c.brand || t("other_brand")) !== G.brand) {
+      return false;
+    }
     if (G.mode === "classes" && G.cls !== null && (c.class || "–") !== G.cls) return false;
     if (G.mode === "favorites" && !favs.has(c.id)) return false;
     if (q && !(c.name + " " + c.id + " " + c.brand + " " + (c.raw_brand || "") + " " + c.class + " " + (c.raw_class || "")).toLowerCase().includes(q)) return false;
@@ -5528,14 +5684,26 @@ function garageScreen() {
     const brands = garageBrands(G.country);
     const unk = isUnknownBrandCountry(G.country);
     const label = displayBrandCountry(G.country);
-    const totalCars = brands.reduce((sum, [, info]) => sum + info.count, 0);
+    const popSupported = nationPopularSupported(G.country);
+    const popCars = popSupported ? nationPopularCars(G.country, true) : [];
+    const showPopTile = popSupported && (popCars.length > 0 || !G.search.trim());
+    const popTileHtml = showPopTile ? `
+          <button type="button" class="gt-sr-node nation-pop" data-gtbrand="${NATION_POPULAR_KEY}" data-gt-label="${esc(t("garage_nation_popular"))}" data-gt-tip="${esc(t("garage_nation_popular_sub", { country: label }))} · ${esc(t("garage_cars_count", { n: popCars.length }))}">
+            <div class="logo has">${nationPopularLogoSvg(G.country)}</div>
+            <div class="gt-car3d-slot" data-gt3d-tex="${esc(G.country)}"></div>
+            <span class="bnm">${esc(t("garage_nation_popular"))}</span>
+            <span class="bcnt">${esc(t("garage_cars_count", { n: popCars.length }))}</span>
+            <span class="gt-map-arrow"></span>
+          </button>` : "";
+    const totalCars = brands.reduce((sum, [, info]) => sum + info.count, 0) + (showPopTile ? popCars.length : 0);
+    const totalGroups = brands.length + (showPopTile ? 1 : 0);
     return `<div class="gt-wrap">${top}<div class="gt-map-wrap" id="gt-map-wrap">
       ${gtMapSvgBg(true)}
       <div class="gt-map-scroll" id="gt-body">
         <div class="gt-sr-head">
           ${!unk ? `<img src="${flagUrl(G.country)}" onerror="this.remove()">` : ""}
           <h2>${esc(t("garage_country_showroom", { country: label }))}</h2>
-          <span class="sub" style="margin-left:auto">${esc(t("garage_brands_cars_cnt", { b: brands.length, c: totalCars }))}</span>
+          <span class="sub" style="margin-left:auto">${esc(t("garage_brands_cars_cnt", { b: totalGroups, c: totalCars }))}</span>
         </div>
         <div class="gt-sr-grid">${brands.map(([b, info]) => `
           <button type="button" class="gt-sr-node" data-gtbrand="${esc(b)}" data-ctx-brand="${esc(b)}" data-gt-tip="${esc(t("garage_cars_count", { n: info.count }))}">
@@ -5544,7 +5712,7 @@ function garageScreen() {
             <span class="bnm">${esc(b)}</span>
             <span class="bcnt">${esc(t("garage_cars_count", { n: info.count }))}</span>
             <span class="gt-map-arrow"></span>
-          </button>`).join("") || `<div class="sub">${esc(t("garage_no_match"))}</div>`}</div>
+          </button>`).join("")}${popTileHtml || (!brands.length ? `<div class="sub">${esc(t("garage_no_match"))}</div>` : "")}</div>
       </div>
       <div class="gt-map-ticker" id="gt-map-ticker"><span class="desc">${esc(t("gt_sr_hint"))}</span></div>
     </div></div>`;
@@ -5644,7 +5812,16 @@ function garageScreen() {
   const starBar = `<div class="gt-rate-row" title="${esc(t("ctx_rate"))}">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="gt-star-btn ${n <= rating ? "on" : ""}" data-rate-car="${esc(sel.id)}" data-rate-val="${n}">★</button>`).join("")}</div>`;
 
   let brandBanner = "";
-  if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null) {
+  if (G.mode === "countries" && G.brand === NATION_POPULAR_KEY && G.country !== null) {
+    const ctLabel = displayBrandCountry(G.country);
+    brandBanner = `<div class="gt-brand-banner">
+      <img class="gt-bb-flag" src="${flagUrl(G.country)}" onerror="this.remove()">
+      <b class="gt-bb-name">${esc(t("garage_nation_popular"))}</b>
+      <span class="gt-bb-sep"></span>
+      <span class="gt-bb-country">${esc(ctLabel)}</span>
+      <span class="sub" style="margin-left:auto;font-variant-numeric:tabular-nums"><b style="color:#fff">${carIdx + 1}</b> / ${list.length}</span>
+    </div>`;
+  } else if ((G.mode === "brands" || G.mode === "countries") && G.brand !== null) {
     const brandCars = garageVisibleCars().filter((c) => (c.brand || t("other_brand")) === G.brand);
     let badgeCarId = sel.id, bestSc = -999;
     const countryCounts = new Map();
@@ -5925,7 +6102,7 @@ function wireGarage() {
     mapWrap.querySelectorAll(".gt-sr-node").forEach((b) => {
       b.addEventListener("mouseenter", () => {
         const tk = $("#gt-map-ticker");
-        if (tk) tk.innerHTML = `<b>${esc(b.dataset.gtbrand || "")}</b><span class="desc">— ${esc(b.dataset.gtTip || "")}</span>`;
+        if (tk) tk.innerHTML = `<b>${esc(b.dataset.gtLabel || b.dataset.gtbrand || "")}</b><span class="desc">— ${esc(b.dataset.gtTip || "")}</span>`;
       });
     });
   } else {
@@ -6240,6 +6417,18 @@ async function toggleCarHidden(carId, hidden, isTraffic) {
     if (S) {
       S.hidden_cars = r.hidden_cars || [];
       S.unhidden_cars = r.unhidden_cars || [];
+    }
+    render();
+  } catch (e) { alert(e.message); }
+}
+
+async function toggleCarNationPopular(carId, country, include) {
+  if (!carId || !country) return;
+  try {
+    const r = await post("/api/car/nation-popular", { id: carId, country, include: !!include });
+    if (S) {
+      S.nation_popular_add = r.nation_popular_add || {};
+      S.nation_popular_remove = r.nation_popular_remove || {};
     }
     render();
   } catch (e) { alert(e.message); }
@@ -6821,6 +7010,9 @@ function openCarContextMenu(x, y, carId, skinId) {
   const cmCentraleFound = !!(S && S.cm_centrale_found);
   const show3dActive = (!S || S.showroom_3d !== false) && !forced2d && carId === G.carId;
   const paused3d = SHOWROOM.isPaused();
+  const npCountry = (G.mode === "countries" && nationPopularSupported(G.country)) ? G.country : "Brazil";
+  const inNationPop = isNationPopularCar(car, npCountry);
+  const npCountryLbl = displayBrandCountry(npCountry);
   m.innerHTML = `
     <div class="ctx-head" title="${esc(name)}">${esc(name)}</div>
     <div class="ctx-stars">
@@ -6829,6 +7021,7 @@ function openCarContextMenu(x, y, carId, skinId) {
     </div>
     ${show3dActive ? `<button type="button" class="ctx-item" data-ctx-act="pause3d">${paused3d ? "▸" : "❚❚"} ${esc(t(paused3d ? "ctx_resume_3d" : "ctx_pause_3d"))}</button>` : ""}
     <button type="button" class="ctx-item" data-ctx-act="fav">${isFav ? "★" : "☆"} ${esc(isFav ? t("ctx_fav_rem") : t("ctx_fav_add"))}</button>
+    <button type="button" class="ctx-item" data-ctx-act="nation-pop" data-country="${esc(npCountry)}">${inNationPop ? "✓ " : "+ "}${esc(t(inNationPop ? "ctx_nation_pop_rem" : "ctx_nation_pop_add", { country: npCountryLbl }))}</button>
     ${skin ? `<button type="button" class="ctx-item" data-ctx-act="pin-skin">★ ${esc(t("ctx_set_cover_skin"))}</button>` : ""}
     <button type="button" class="ctx-item" data-ctx-act="race">▸ ${esc(t("ctx_race_car"))}</button>
     <div class="ctx-sep"></div>
@@ -6974,6 +7167,9 @@ document.addEventListener("click", async (e) => {
       const r = await post("/api/favorites", { id: carId });
       if (S) S.favorites = r.favorites || [];
       render();
+    } else if (act === "nation-pop") {
+      const ct = btn.dataset.country || "Brazil";
+      await toggleCarNationPopular(carId, ct, !isNationPopularCar(car, ct));
     } else if (act === "pin-skin") {
       if (skinId) {
         const r = await post("/api/car/primary-skin", { id: carId, skin: skinId });
