@@ -1728,27 +1728,41 @@ fn emit_node(node: &Kn5Node, parent: &[f32; 16], ctx: &mut EmitCtx<'_>) {
                     ctx.bin_buf.push(0);
                 }
                 let v_off = ctx.bin_buf.len();
+                let tri_indices = (mesh.indices.len() / 3) * 3;
+                // Only vertices actually referenced by drawn triangles may contribute to the
+                // bounding box — many 3ds Max / ksEditor exports retain thousands of orphan
+                // unreferenced vertices in `mesh.verts` that otherwise drag `minY` below the tires.
+                let mut used_verts = vec![false; mesh.verts.len()];
+                let mut used_count = 0usize;
+                for &idx in &mesh.indices[..tri_indices] {
+                    let i = idx as usize;
+                    if i < used_verts.len() && !used_verts[i] {
+                        used_verts[i] = true;
+                        used_count += 1;
+                    }
+                }
                 let mut local_min = [f32::INFINITY; 3];
                 let mut local_max = [f32::NEG_INFINITY; 3];
-                for v in &mesh.verts {
+                for (vi, v) in mesh.verts.iter().enumerate() {
                     let p = transform_pos([v[0], v[1], v[2]], parent);
                     let n = transform_normal([v[3], v[4], v[5]], parent);
-                    for k in 0..3 {
-                        if p[k].is_finite() {
-                            local_min[k] = local_min[k].min(p[k]);
-                            local_max[k] = local_max[k].max(p[k]);
+                    if used_verts[vi] {
+                        for k in 0..3 {
+                            if p[k].is_finite() {
+                                local_min[k] = local_min[k].min(p[k]);
+                                local_max[k] = local_max[k].max(p[k]);
+                            }
                         }
                     }
                     for f in [p[0], p[1], p[2], n[0], n[1], n[2], v[6], v[7]] {
                         ctx.bin_buf.extend_from_slice(&f.to_le_bytes());
                     }
                 }
-                if local_min[0].is_finite() && !transparent {
-                    ctx.mesh_bounds.push((local_min, local_max, mesh.verts.len()));
+                if local_min[0].is_finite() && !transparent && used_count > 0 {
+                    ctx.mesh_bounds.push((local_min, local_max, used_count));
                 }
 
                 let i_off = ctx.bin_buf.len();
-                let tri_indices = (mesh.indices.len() / 3) * 3;
                 if flip_winding {
                     for tri in mesh.indices[..tri_indices].chunks_exact(3) {
                         ctx.bin_buf.extend_from_slice(&tri[0].to_le_bytes());
@@ -2232,7 +2246,7 @@ pub fn pack_model_and_textures(
 // ------------------------------------------------------------------ On-disk mini 3D cache
 
 const DISK_CACHE_MAGIC: &[u8; 4] = b"PCC3";
-const DISK_CACHE_VER: u32 = 9;
+const DISK_CACHE_VER: u32 = 10;
 const MAX_DISK_CACHE_BYTES: u64 = 320 * 1024 * 1024;
 const TARGET_DISK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -3176,5 +3190,22 @@ mod tests {
                 assert!(x.abs() < 1.1, "expected 70th door badge on door (|x| < 1.1), got x={x}");
             }
         }
+    }
+
+    #[test]
+    fn real_porsche_993_gt2_ignores_orphan_vertices_and_sits_on_ground() {
+        let ac = Path::new(r"E:\Steam\steamapps\common\assettocorsa");
+        if !ac.join("content/cars/rms_993_gt2_evo/rms_993_gt2_evo.kn5").is_file() {
+            return;
+        }
+        let built = build_showroom_car(ac, "rms_993_gt2_evo", "00ALMS_Konrad").unwrap();
+        let hlen = u32::from_le_bytes(built.payload[0..4].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&built.payload[4..4 + hlen]).unwrap();
+        let bb: Vec<f64> = hdr["bbox"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        // Tires sit at y = -0.140; orphan vertices in bonnet_pin3/engine_cover_pin1 reached -0.587 / -2.974.
+        assert!(
+            bb[1] > -0.20 && bb[1] < -0.08,
+            "expected Porsche 993 GT2 minY at tire contact (~-0.14), not floating via orphan verts, got bbox={bb:?}"
+        );
     }
 }
