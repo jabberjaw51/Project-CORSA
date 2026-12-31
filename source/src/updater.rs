@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 /// Keep this synchronized with the GitHub Release tag whenever publishing a new build.
@@ -24,7 +24,7 @@ const LATEST_RELEASE_API: &str = "https://api.github.com/repos/jabberjaw51/Proje
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(windows)]
-const DETACHED_PROCESS: u32 = 0x0000_0008;
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct UpdateStatus {
@@ -579,6 +579,18 @@ fn spawn_windows_swap_script(
     new_logos: Option<&Path>,
     stage_dir: &Path,
 ) -> Result<()> {
+    spawn_windows_swap_script_inner(pid, cur_exe, new_exe, new_logos, stage_dir, true).map(|_| ())
+}
+
+#[cfg(windows)]
+fn spawn_windows_swap_script_inner(
+    pid: u32,
+    cur_exe: &Path,
+    new_exe: &Path,
+    new_logos: Option<&Path>,
+    stage_dir: &Path,
+    relaunch: bool,
+) -> Result<PathBuf> {
     use std::os::windows::process::CommandExt;
     let exe_dir = cur_exe.parent().ok_or_else(|| anyhow!("missing exe parent"))?;
     let old_exe = PathBuf::from(format!("{}.old", cur_exe.display()));
@@ -593,6 +605,11 @@ fn spawn_windows_swap_script(
         ),
         None => String::new(),
     };
+    let launch_cmd = if relaunch {
+        "start \"\" /D \"%DIR%\" \"%CUR%\"\r\n"
+    } else {
+        ""
+    };
 
     let script = format!(
         "@echo off\r\n\
@@ -603,28 +620,41 @@ set \"OLD={old}\"\r\n\
 set \"NEW={new}\"\r\n\
 set \"STAGE={stage}\"\r\n\
 set \"DIR={dir}\"\r\n\
-for /L %%i in (1,1,25) do (\r\n\
-  tasklist /NH /FI \"PID eq %PID%\" 2>nul | find /I \"%PID%\" >nul\r\n\
-  if errorlevel 1 goto swapped\r\n\
-  ping -n 2 127.0.0.1 >nul\r\n\
-)\r\n\
+set /a WAIT_N=0\r\n\
+:wait_loop\r\n\
+tasklist /NH /FI \"PID eq %PID%\" 2>nul | find /I \"%PID%\" >nul\r\n\
+if errorlevel 1 goto swapped\r\n\
+set /a WAIT_N+=1\r\n\
+if %WAIT_N% GEQ 30 goto swapped\r\n\
+ping -n 2 127.0.0.1 >nul\r\n\
+goto wait_loop\r\n\
 :swapped\r\n\
 ping -n 2 127.0.0.1 >nul\r\n\
 if exist \"%OLD%\" del /F /Q \"%OLD%\" >nul 2>&1\r\n\
-for /L %%i in (1,1,8) do (\r\n\
-  move /Y \"%CUR%\" \"%OLD%\" >nul 2>&1 && goto moved_old\r\n\
-  ping -n 2 127.0.0.1 >nul\r\n\
-)\r\n\
-goto launch\r\n\
+set /a MOVE_N=0\r\n\
+:move_old_loop\r\n\
+move /Y \"%CUR%\" \"%OLD%\" >nul 2>&1\r\n\
+if not errorlevel 1 goto moved_old\r\n\
+set /a MOVE_N+=1\r\n\
+if %MOVE_N% GEQ 15 goto launch\r\n\
+ping -n 2 127.0.0.1 >nul\r\n\
+goto move_old_loop\r\n\
 :moved_old\r\n\
+set /a NEW_N=0\r\n\
+:move_new_loop\r\n\
 move /Y \"%NEW%\" \"%CUR%\" >nul 2>&1\r\n\
-if errorlevel 1 (\r\n\
+if not errorlevel 1 goto moved_new\r\n\
+set /a NEW_N+=1\r\n\
+if %NEW_N% GEQ 10 (\r\n\
   move /Y \"%OLD%\" \"%CUR%\" >nul 2>&1\r\n\
-  goto cleanup\r\n\
+  goto launch\r\n\
 )\r\n\
+ping -n 2 127.0.0.1 >nul\r\n\
+goto move_new_loop\r\n\
+:moved_new\r\n\
 {logos_cmd}\
 :launch\r\n\
-start \"\" /D \"%DIR%\" \"%CUR%\"\r\n\
+{launch_cmd}\
 :cleanup\r\n\
 if exist \"%STAGE%\" rmdir /S /Q \"%STAGE%\" >nul 2>&1\r\n\
 del /F /Q \"%~f0\" >nul 2>&1\r\n",
@@ -636,12 +666,17 @@ del /F /Q \"%~f0\" >nul 2>&1\r\n",
     );
 
     fs::write(&script_path, script.as_bytes()).context("could not write updater script")?;
+    // IMPORTANT: Never combine CREATE_NO_WINDOW with DETACHED_PROCESS — on Windows that
+    // creates cmd.exe without a console and deadlocks piped commands like `tasklist | find`.
     Command::new("cmd.exe")
         .args(["/C", &script_path.to_string_lossy()])
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
         .spawn()
         .context("could not launch updater helper")?;
-    Ok(())
+    Ok(script_path)
 }
 
 /// Opens the GitHub Releases page in the default browser.
@@ -729,5 +764,48 @@ mod tests {
         assert_eq!(find_extracted_exe(&tmp), Some(valid));
         assert_eq!(find_extracted_logos(&tmp), Some(nested.join("logos")));
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_swap_script_replaces_binary_and_cleans_up() {
+        let root = std::env::temp_dir().join(format!("corsa swap test {}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let stage = root.join("_update_tmp");
+        let unpacked = stage.join("unpacked");
+        let new_logos = unpacked.join("logos");
+        fs::create_dir_all(&new_logos).unwrap();
+        let cur_exe = root.join("Project_CORSA.exe");
+        let new_exe = unpacked.join("Project_CORSA.exe");
+        fs::write(&cur_exe, b"OLD_BINARY_0796").unwrap();
+        fs::write(&new_exe, b"NEW_BINARY_0798").unwrap();
+        fs::write(new_logos.join("test_logo.png"), b"PNGDATA").unwrap();
+
+        let fake_pid = 999_991u32;
+        let script = spawn_windows_swap_script_inner(
+            fake_pid,
+            &cur_exe,
+            &new_exe,
+            Some(&new_logos),
+            &stage,
+            false,
+        )
+        .unwrap();
+
+        // Wait up to 8s for the detached helper script to swap and clean up.
+        let mut swapped = false;
+        for _ in 0..80 {
+            if !script.exists() && fs::read(&cur_exe).ok().as_deref() == Some(b"NEW_BINARY_0798") {
+                swapped = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(swapped, "swap script did not complete or clean itself up");
+        assert_eq!(fs::read(&cur_exe).unwrap(), b"NEW_BINARY_0798");
+        assert_eq!(fs::read(root.join("Project_CORSA.exe.old")).unwrap(), b"OLD_BINARY_0796");
+        assert_eq!(fs::read(root.join("logos").join("test_logo.png")).unwrap(), b"PNGDATA");
+        assert!(!stage.exists(), "stage folder should be removed after swap");
+        let _ = fs::remove_dir_all(&root);
     }
 }
