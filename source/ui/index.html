@@ -209,7 +209,15 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .upd-btns .btn,.upd-btns .btn.ghost{padding:6px 12px;font-size:11px;clip-path:none}
 .upd-notes{margin-top:8px;font-size:11.5px;color:var(--dim)}
 .upd-notes summary{cursor:pointer;color:#ffd23c;user-select:none}
-.upd-notes pre{margin:6px 0 0;padding:8px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14);color:#dbe0e8;font-family:inherit;white-space:pre-wrap;max-height:120px;overflow:auto;line-height:1.35}
+.upd-notes-body{margin:6px 0 0;padding:8px 10px;background:rgba(0,0,0,.48);border:1px solid rgba(255,255,255,.14);color:#dbe0e8;max-height:220px;overflow:auto;line-height:1.45;font-size:12px}
+.upd-notes-body h4{margin:8px 0 4px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#ffd23c}
+.upd-notes-body h4:first-child{margin-top:0}
+.upd-notes-body p{margin:3px 0}
+.upd-notes-body ul{margin:3px 0 5px 16px;padding:0}
+.upd-notes-body li{margin:2px 0}
+.upd-notes-body code{background:rgba(255,255,255,.1);padding:0 4px;font-size:11px;color:#fff}
+.upd-note-img{display:block;max-width:100%;max-height:190px;object-fit:contain;margin:6px 0;border:1px solid rgba(255,255,255,.22);background:#080808;cursor:zoom-in}
+.upd-note-img.zoomed{max-height:none;cursor:zoom-out}
 .pcstrip{flex:none;display:flex;align-items:center;gap:16px;height:34px;padding:0 26px;background:linear-gradient(90deg,#d8dcdf,#c9cdd1);color:#262a30;clip-path:polygon(0 0,100% 0,calc(100% - 14px) 100%,12px 100%);margin:0 36px 0 20px;user-select:none}
 .pcstrip b{letter-spacing:.14em;text-transform:uppercase;font-size:13px} .pcstrip .sp{flex:1}
 .pcstrip .keys{font-size:11px;letter-spacing:.1em;opacity:.75}
@@ -1488,6 +1496,9 @@ const I18N = {
     qr_start_pos_rnd_ai_tip: "Randomize all opponent cars on the grid while keeping your chosen starting position",
     qr_lay_prev_tip: "Previous layout",
     qr_lay_next_tip: "Next layout",
+    qr_track_skin_default: "Track skin: Default",
+    qr_track_skin_none: "Track skin: Default (none)",
+    qr_track_skin_tip: "Select active track skin (Content Manager / CSP)",
     qr_change_short: "Change",
     qr_track_grip_lbl: "Track surface",
     qr_grip_auto: "Auto (race.ini)",
@@ -2169,6 +2180,9 @@ const I18N = {
     qr_start_pos_rnd_ai_tip: "Randomiza todos os adversários no grid, mas mantém a posição de largada que você escolher para o seu carro",
     qr_lay_prev_tip: "Traçado anterior",
     qr_lay_next_tip: "Próximo traçado",
+    qr_track_skin_default: "Skin da pista: Padrão",
+    qr_track_skin_none: "Skin da pista: Padrão (nenhuma)",
+    qr_track_skin_tip: "Escolher skin da pista ativa (Content Manager / CSP)",
     qr_change_short: "Trocar",
     qr_track_grip_lbl: "Pista / Aderência",
     qr_grip_auto: "Auto (race.ini)",
@@ -3269,9 +3283,61 @@ function syncUpdateBadge() {
   }
 }
 
+function isSafeReleaseImgUrl(u) {
+  return /^https:\/\/(github\.com\/user-attachments\/|user-images\.githubusercontent\.com\/|raw\.githubusercontent\.com\/|private-user-images\.githubusercontent\.com\/|camo\.githubusercontent\.com\/)/i.test(u || "");
+}
+
+function renderReleaseNotesHtml(raw) {
+  const txt = String(raw || "").replace(/\r\n/g, "\n").trim();
+  if (!txt) return "";
+  const fmtInline = (line) => {
+    let s = esc(line);
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    return s;
+  };
+  const out = [];
+  let inUl = false;
+  const closeUl = () => { if (inUl) { out.push("</ul>"); inUl = false; } };
+  for (const rawLine of txt.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) { closeUl(); continue; }
+    // GitHub pasted HTML <img ... src="https://...">
+    const imgTag = line.match(/^<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*\/?>$/i);
+    if (imgTag && isSafeReleaseImgUrl(imgTag[1])) {
+      closeUl();
+      out.push(`<img class="upd-note-img" src="${esc(imgTag[1])}" loading="lazy" onclick="this.classList.toggle('zoomed')" alt="">`);
+      continue;
+    }
+    // Markdown image ![alt](https://...)
+    const mdImg = line.match(/^!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)$/);
+    if (mdImg && isSafeReleaseImgUrl(mdImg[2])) {
+      closeUl();
+      out.push(`<img class="upd-note-img" src="${esc(mdImg[2])}" loading="lazy" onclick="this.classList.toggle('zoomed')" alt="${esc(mdImg[1])}">`);
+      continue;
+    }
+    const h = line.match(/^#{1,4}\s+(.+)$/);
+    if (h) {
+      closeUl();
+      out.push(`<h4>${fmtInline(h[1])}</h4>`);
+      continue;
+    }
+    const li = line.match(/^[-*]\s+(.+)$/);
+    if (li) {
+      if (!inUl) { out.push("<ul>"); inUl = true; }
+      out.push(`<li>${fmtInline(li[1])}</li>`);
+      continue;
+    }
+    closeUl();
+    out.push(`<p>${fmtInline(line)}</p>`);
+  }
+  closeUl();
+  return out.join("");
+}
+
 function updateBoxInnerHtml() {
   const u = UPD || {};
-  const cur = u.current_version || "0.789";
+  const cur = u.current_version || "0.796";
   const latest = u.latest_version || "";
   const st = u.state || "idle";
   const busy = st === "checking" || st === "downloading" || st === "extracting" || st === "applying";
@@ -3285,8 +3351,9 @@ function updateBoxInnerHtml() {
   else if (st === "error") { stCls = "err"; stTxt = u.error || "Update check failed"; }
 
   const canAuto = !!(u.available && u.download_url);
-  const notesHtml = u.available && u.notes
-    ? `<details class="upd-notes"><summary>${esc(t("upd_notes_toggle"))}</summary><pre>${esc(u.notes)}</pre></details>`
+  const notesBody = u.notes ? renderReleaseNotesHtml(u.notes) : "";
+  const notesHtml = notesBody
+    ? `<details class="upd-notes" ${u.available ? "open" : ""}><summary>${esc(t("upd_notes_toggle"))}${latest ? ` (v${esc(latest.replace(",", "."))})` : ""}</summary><div class="upd-notes-body">${notesBody}</div></details>`
     : "";
   return `<div class="upd-head"><label>${esc(t("upd_h"))}</label><span class="upd-ver">v${esc(cur)}</span></div>
     <div class="upd-st ${stCls}">${esc(stTxt)}</div>
@@ -9216,6 +9283,19 @@ async function loadCmGrids() {
   return QR.cmGrids;
 }
 
+const QR_TRACK_SKINS = {};
+async function ensureTrackSkins(trackId, force) {
+  if (!trackId) return { skins: [], active: "" };
+  if (!force && QR_TRACK_SKINS[trackId]) return QR_TRACK_SKINS[trackId];
+  try {
+    const r = await api(`/api/track/skins?id=${encodeURIComponent(trackId)}`);
+    QR_TRACK_SKINS[trackId] = { skins: r.skins || [], active: r.active || "" };
+  } catch (_) {
+    QR_TRACK_SKINS[trackId] = { skins: [], active: "" };
+  }
+  return QR_TRACK_SKINS[trackId];
+}
+
 async function openQuickRace() {
   if (S && S.quick_race) restoreQrState(S.quick_race);
   tab = "quick";
@@ -9239,6 +9319,7 @@ async function openQuickRace() {
     } else if (!foundTrk.layouts.some((l) => l.id === QR.layoutId)) {
       QR.layoutId = preferredLayoutOf(foundTrk);
     }
+    if (QR.trackId) await ensureTrackSkins(QR.trackId, true);
     if (!QR.driverName) QR.driverName = (S && S.career && S.career.player) || t("player_default");
     if ((!QR.cmPresetName || !(QR.cmGrids || []).some((g) => g.name === QR.cmPresetName)) && QR.cmGrids && QR.cmGrids.length) {
       QR.cmPresetName = QR.cmGrids[0].name;
@@ -9393,10 +9474,19 @@ function quickRaceScreen() {
         <div class="qr-thumb trk" id="qr-pick-track-img" title="${esc(t("qr_change_track"))}">
           ${track && track.layouts.length > 1 ? `<button type="button" class="qr-nav prev" id="qr-lay-prev" title="${esc(t("qr_lay_prev_tip"))}" ${layIdx <= 0 ? "disabled" : ""}>‹</button><button type="button" class="qr-nav next" id="qr-lay-next" title="${esc(t("qr_lay_next_tip"))}" ${layIdx >= track.layouts.length - 1 ? "disabled" : ""}>›</button>` : ""}
           ${track ? `<img class="qr-bg" src="${trackImg(track.id, lay ? lay.id : "", "preview")}" ${hide}><img class="trk-outline-ov" src="${trackImg(track.id, lay ? lay.id : "", "outline")}" onerror="this.remove()">` : ""}
-          <div class="qr-thumb-cap">${esc(track ? track.name : t("qr_change_track"))}${lay ? " · " + km(lay.length_m) : ""}</div>
+          <div class="qr-thumb-cap">${esc(track ? ((lay && lay.name) || track.name) : t("qr_change_track"))}${lay && lay.length_m ? " · " + km(lay.length_m) : ""}</div>
         </div>
         <div class="qr-media-foot">
-          ${track && track.layouts.length > 1 ? `<select id="qr-layout">${track.layouts.map((l) => `<option value="${esc(l.id)}" ${l.id === QR.layoutId ? "selected" : ""}>${esc(l.name || track.name)}</option>`).join("")}</select>` : `<span class="sub" style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(track ? (lay && lay.name) || track.name : "–")}</span>`}
+          ${(() => {
+            const ts = track ? QR_TRACK_SKINS[track.id] : null;
+            const list = (ts && ts.skins) || [];
+            const active = (ts && ts.active) || "";
+            if (!track) return `<span class="sub" style="flex:1">–</span>`;
+            if (!list.length) {
+              return `<select id="qr-track-skin" disabled title="${esc(t("qr_track_skin_tip"))}"><option value="">${esc(t("qr_track_skin_none"))}</option></select>`;
+            }
+            return `<select id="qr-track-skin" title="${esc(t("qr_track_skin_tip"))}"><option value="" ${!active ? "selected" : ""}>${esc(t("qr_track_skin_default"))}</option>${list.map((s) => `<option value="${esc(s.id)}" ${s.id === active ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select>`;
+          })()}
           <button type="button" class="qr-chg" id="qr-pick-track">${esc(t("qr_change_short"))}</button>
         </div>
       </div>
@@ -9648,8 +9738,25 @@ function wireQuickRace() {
   };
   if (spPrev) spPrev.onclick = (e) => { e.stopPropagation(); stepQrSkin(-1); };
   if (spNext) spNext.onclick = (e) => { e.stopPropagation(); stepQrSkin(1); };
-  const layout = $("#qr-layout");
-  if (layout) layout.onchange = () => { QR.layoutId = layout.value; rememberTrackLayout(QR.trackId, QR.layoutId); saveQrStateDebounced(); render(); };
+  const trkSkin = $("#qr-track-skin");
+  if (trkSkin && !trkSkin.disabled) {
+    trkSkin.onchange = async () => {
+      const tid = QR.trackId;
+      const val = trkSkin.value;
+      trkSkin.disabled = true;
+      try {
+        const r = await post("/api/track/skin", { id: tid, skin: val });
+        if (QR_TRACK_SKINS[tid]) QR_TRACK_SKINS[tid].active = r.active || "";
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        render();
+      }
+    };
+  }
+  if (QR.trackId && !QR_TRACK_SKINS[QR.trackId]) {
+    ensureTrackSkins(QR.trackId).then(() => { if (tab === "quick") render(); });
+  }
   const lPrev = $("#qr-lay-prev"), lNext = $("#qr-lay-next");
   const stepQrLayout = (dir) => {
     const track = (cat.tracks || []).find((tr) => tr.id === QR.trackId);
@@ -9665,7 +9772,7 @@ function wireQuickRace() {
   if (lPrev) lPrev.onclick = (e) => { e.stopPropagation(); stepQrLayout(-1); };
   if (lNext) lNext.onclick = (e) => { e.stopPropagation(); stepQrLayout(1); };
   const openPickCar = () => openGarage({ pickForQuick: true, carId: QR.carId, skinId: QR.skinId, ctx: QR.carPickCtx });
-  const openPickTrk = () => pickTrack((r) => { QR.trackId = r.track; QR.layoutId = r.layout; if (r.ctx) QR.trackPickCtx = r.ctx; saveQrStateNow(); render(); }, { track: QR.trackId, layout: QR.layoutId, ctx: QR.trackPickCtx });
+  const openPickTrk = () => pickTrack(async (r) => { QR.trackId = r.track; QR.layoutId = r.layout; if (r.ctx) QR.trackPickCtx = r.ctx; saveQrStateNow(); await ensureTrackSkins(QR.trackId, true); render(); }, { track: QR.trackId, layout: QR.layoutId, ctx: QR.trackPickCtx });
   const pickCar = $("#qr-pick-car"), pickCarImg = $("#qr-pick-car-img");
   if (pickCar) pickCar.onclick = openPickCar;
   if (pickCarImg) pickCarImg.onclick = openPickCar;
