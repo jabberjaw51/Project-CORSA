@@ -161,6 +161,9 @@ pub struct GroupDef {
     /// Car swaps by event kit (e.g. Indy "oval" -> the oval-kit car id).
     #[serde(default)]
     pub variants: BTreeMap<String, String>,
+    /// The player's own driver names, keyed "rank:seat" (filled from career_custom.json).
+    #[serde(default)]
+    pub driver_names: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -423,7 +426,12 @@ pub fn generate_roster(
 ) -> Result<Vec<Entry>> {
     series.group(player_group)?;
     let total: usize = series.groups.iter().map(|g| g.teams * g.entries).sum();
-    let mut names = driver_names(hash(&format!("{}/{year}", series.id)), total, player).into_iter();
+    // typed names are never handed out automatically; spares stand in for any that collide
+    let reserved: std::collections::BTreeSet<&str> = series.groups.iter().flat_map(|g| g.driver_names.values().map(String::as_str)).collect();
+    let mut all = driver_names(hash(&format!("{}/{year}", series.id)), total + 2 * reserved.len(), player);
+    let spare: Vec<String> = all.split_off(total.min(all.len()));
+    let mut spare = spare.into_iter().filter(|n| !reserved.contains(n.as_str()));
+    let mut names = all.into_iter();
     let mut roster = Vec::new();
     for g in &series.groups {
         let cars = pool_of(g);
@@ -455,7 +463,16 @@ pub fn generate_roster(
                 };
                 let skin = if skins.is_empty() { String::new() } else { skins[idx % skins.len()].clone() };
                 roster.push(Entry {
-                    name: if is_player { player.to_string() } else { names.next().unwrap_or_else(|| format!("Driver {t}{e}")) },
+                    name: if is_player {
+                        player.to_string()
+                    } else {
+                        let auto = names.next().unwrap_or_else(|| format!("Driver {t}{e}"));
+                        match g.driver_names.get(&format!("{t}:{e}")) {
+                            Some(own) if own != player => own.clone(),
+                            _ if reserved.contains(auto.as_str()) => spare.next().unwrap_or(auto),
+                            _ => auto,
+                        }
+                    },
                     team: team_name(&series.id, g, t),
                     group: g.name.clone(),
                     car: car.clone(),
@@ -473,6 +490,44 @@ pub fn generate_roster(
         bail!("player seat {player_rank} does not exist in class '{player_group}'");
     }
     Ok(roster)
+}
+
+/// Rename one team (`seat` = None) or one AI driver of the season in progress, keeping
+/// points, past rounds and offers attached. `name` is the final name to show.
+pub fn rename_in_save(save: &mut Save, group: &str, rank: usize, seat: Option<usize>, name: &str) -> Result<()> {
+    let Some(seat) = seat else {
+        if save.season.roster.iter().any(|e| e.group == group && e.rank != rank && e.team == name) {
+            bail!("another team is already called '{name}'");
+        }
+        for e in save.season.roster.iter_mut().filter(|e| e.group == group && e.rank == rank) {
+            e.team = name.to_string();
+        }
+        for o in save.offers.iter_mut().filter(|o| o.series == save.series && o.group == group && o.rank == rank) {
+            o.text = o.text.replace(&o.team, name);
+            o.team = name.to_string();
+        }
+        return Ok(());
+    };
+    let Some(i) = save.season.roster.iter().enumerate().filter(|(_, e)| e.group == group && e.rank == rank).nth(seat).map(|(i, _)| i) else {
+        return Ok(());
+    };
+    let old = save.season.roster[i].name.clone();
+    if save.season.roster[i].player || old == name {
+        return Ok(());
+    }
+    if save.player == name || save.season.roster.iter().any(|e| e.name == name) {
+        bail!("there is already a driver called '{name}'");
+    }
+    save.season.roster[i].name = name.to_string();
+    if let Some(p) = save.season.points.remove(&old) {
+        save.season.points.insert(name.to_string(), p);
+    }
+    for f in save.season.races.iter_mut().flat_map(|r| r.field.iter_mut()) {
+        if f.name == old {
+            f.name = name.to_string();
+        }
+    }
+    Ok(())
 }
 
 fn fresh_season(roster: Vec<Entry>) -> Season {
@@ -1255,6 +1310,22 @@ mod tests {
             apply_result(save, d, &track, Some(&quali), &race).unwrap();
         }
         close_season(save, d).unwrap()
+    }
+
+    #[test]
+    fn renaming_keeps_points_and_rejects_duplicates() {
+        let d = CareerData::from_json(crate::play::DEFAULT_DATA).unwrap();
+        let ser = d.series("indy").unwrap();
+        let class = ser.groups[0].name.clone();
+        let roster = generate_roster(ser, 2026, "P", &class, 5, &|_| vec!["c".into()], &|_| Vec::new()).unwrap();
+        let mut save = Save { version: 0, player: "P".into(), year: 2026, series: "indy".into(), group: class.clone(), rank: 5,
+            season: fresh_season(roster), closed: false, history: Vec::new(), hall: Hall::default(), offers: Vec::new() };
+        let old = save.season.roster[0].name.clone();
+        save.season.points.insert(old.clone(), 25);
+        rename_in_save(&mut save, &class, 0, Some(0), "New Name").unwrap();
+        assert_eq!(save.season.points["New Name"], 25);
+        assert!(!save.season.points.contains_key(&old));
+        assert!(rename_in_save(&mut save, &class, 0, Some(1), "New Name").is_err());
     }
 
     #[test]

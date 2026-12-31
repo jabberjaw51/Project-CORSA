@@ -45,6 +45,13 @@ pub fn load_data() -> Result<CareerData> {
     Ok(data)
 }
 
+/// The series' own team names, without the player's changes on top.
+pub fn load_builtin_team_names(series: &str, class: &str) -> Result<Vec<String>> {
+    let file = exe_dir().join("career_data.json");
+    let data = if file.exists() { CareerData::from_json(&fs::read_to_string(&file)?)? } else { CareerData::from_json(DEFAULT_DATA)? };
+    Ok(data.series(series)?.group(class)?.team_names.clone())
+}
+
 pub fn read_save(path: &Path) -> Result<Save> {
     let text = fs::read_to_string(path)
         .with_context(|| format!("no career yet ({})", path.display()))?;
