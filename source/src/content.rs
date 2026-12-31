@@ -73,6 +73,7 @@ pub struct Car {
     pub parent: Option<String>,
     pub year: Option<i32>,
     pub author: String,
+    pub url: String,
     pub country: String,
     pub bhp: Option<f64>,
     pub weight_kg: Option<f64>,
@@ -124,6 +125,7 @@ pub fn load_car(ac_root: &Path, id: &str) -> Result<Car> {
         parent: str_field(&v, "parent"),
         year,
         author: str_field(&v, "author").unwrap_or_default().trim().to_string(),
+        url: str_field(&v, "url").unwrap_or_default().trim().to_string(),
         country: str_field(&v, "country").unwrap_or_default().trim().to_string(),
         bhp: specs.and_then(|s| str_field(s, "bhp")).and_then(|s| leading_number(&s)),
         weight_kg: specs
@@ -333,6 +335,7 @@ mod tests {
             parent: None,
             year: None,
             author: String::new(),
+            url: String::new(),
             country: String::new(),
             bhp: Some(400.0),
             weight_kg: Some(1200.0),

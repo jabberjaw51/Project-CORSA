@@ -291,6 +291,7 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/update/check") => api_update_check(sh),
         ("POST", "/api/update/apply") => api_update_apply(sh),
         ("POST", "/api/update/open-page") => api_update_open_page(sh),
+        ("POST", "/api/open-url") => api_open_url(&body),
         ("POST", "/api/quit") => Ok(json!({"ok": true})),
         ("GET", "/api/catalog/tracks") => api_catalog_tracks(sh),
         ("GET", "/api/catalog/cars") => api_catalog_cars(sh),
@@ -3364,6 +3365,23 @@ fn api_update_apply(sh: &Arc<Shared>) -> Result<Value> {
 fn api_update_open_page(sh: &Arc<Shared>) -> Result<Value> {
     let url = sh.update.lock().unwrap().release_url.clone();
     updater::open_releases_page(&url)?;
+    Ok(json!({ "ok": true }))
+}
+
+fn api_open_url(body: &Value) -> Result<Value> {
+    let raw = body["url"].as_str().unwrap_or("");
+    let url = catalog::normalize_author_url(raw);
+    if url.is_empty() || !(url.starts_with("https://") || url.starts_with("http://")) {
+        bail!("invalid URL");
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(0x0800_0000)
+            .spawn()?;
+    }
     Ok(json!({ "ok": true }))
 }
 

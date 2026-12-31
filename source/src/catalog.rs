@@ -17,6 +17,7 @@ pub struct LayoutInfo {
     pub pitboxes: Option<u32>,
     pub width: String,
     pub description: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -26,6 +27,7 @@ pub struct TrackInfo {
     pub country: String,
     pub city: String,
     pub author: String,
+    pub url: String,
     pub year: Option<i32>,
     pub description: String,
     pub category: String,
@@ -180,6 +182,7 @@ pub struct CarInfo {
     pub tags: Vec<String>,
     pub year: Option<i32>,
     pub author: String,
+    pub url: String,
     pub country: String,
     pub bhp: Option<f64>,
     pub weight_kg: Option<f64>,
@@ -198,6 +201,32 @@ fn read_json(path: &Path) -> Option<Value> {
 
 fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(|x| x.as_str()).unwrap_or("").trim().to_string()
+}
+
+/// Normalizes an AC `ui_track.json` / `ui_car.json` `"url"` field into a valid `http(s)://` URL, or `""` if blank/invalid.
+pub fn normalize_author_url(raw: &str) -> String {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 512 || s.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"') {
+        return String::new();
+    }
+    let low = s.to_ascii_lowercase();
+    if matches!(low.as_str(), "-" | "n/a" | "none" | "null" | "unknown" | "http://" | "https://") {
+        return String::new();
+    }
+    let full = if low.starts_with("https://") || low.starts_with("http://") {
+        s.to_string()
+    } else if low.starts_with("www.") || (s.contains('.') && !s.starts_with('.')) {
+        format!("https://{s}")
+    } else {
+        return String::new();
+    };
+    // Require a host with at least one dot after the scheme
+    let after = full.split("://").nth(1).unwrap_or("");
+    let host = after.split('/').next().unwrap_or("");
+    if host.len() < 4 || !host.contains('.') || host.starts_with('.') || host.ends_with('.') {
+        return String::new();
+    }
+    full
 }
 
 fn length_of(v: &Value) -> Option<f64> {
@@ -553,6 +582,7 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
                     pitboxes: pitboxes_of(&v),
                     width: text(&v, "width"),
                     description: text(&v, "description"),
+                    url: normalize_author_url(&text(&v, "url")),
                 });
                 meta = Some(v);
             }
@@ -566,6 +596,7 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
                     pitboxes: pitboxes_of(&v),
                     width: text(&v, "width"),
                     description: text(&v, "description"),
+                    url: normalize_author_url(&text(&v, "url")),
                 });
                 if meta.is_none() {
                     meta = Some(v);
@@ -576,12 +607,12 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
         if meta.is_none() {
             if layouts.is_empty() {
                 layouts = if has_root {
-                    vec![LayoutInfo { id: String::new(), name: id.clone(), length_m: None, pitboxes: None, width: String::new(), description: String::new() }]
+                    vec![LayoutInfo { id: String::new(), name: id.clone(), length_m: None, pitboxes: None, width: String::new(), description: String::new(), url: String::new() }]
                 } else {
                     Vec::new()
                 };
                 for sub in content::track_layouts(ac, &id).1 {
-                    layouts.push(LayoutInfo { id: sub.clone(), name: sub, length_m: None, pitboxes: None, width: String::new(), description: String::new() });
+                    layouts.push(LayoutInfo { id: sub.clone(), name: sub, length_m: None, pitboxes: None, width: String::new(), description: String::new(), url: String::new() });
                 }
             }
             if layouts.is_empty() {
@@ -611,12 +642,21 @@ pub fn scan_tracks(ac: &Path) -> Vec<TrackInfo> {
             .map(|d| d.as_secs())
             .unwrap_or(0);
         let is_new = created_ts > 0 && now_ts.saturating_sub(created_ts) <= new_period_secs;
+        let url = {
+            let u = normalize_author_url(&text(&meta, "url"));
+            if !u.is_empty() {
+                u
+            } else {
+                layouts.iter().find(|l| !l.url.is_empty()).map(|l| l.url.clone()).unwrap_or_default()
+            }
+        };
         out.push(TrackInfo {
             name: display_name,
             id,
             country,
             city,
             author: text(&meta, "author"),
+            url,
             year: year_of(&meta),
             description: text(&meta, "description"),
             category,
@@ -1155,6 +1195,7 @@ pub fn scan_cars(ac: &Path) -> Vec<CarInfo> {
                 tags: c.tags,
                 year: c.year,
                 author: c.author,
+                url: normalize_author_url(&c.url),
                 country,
                 bhp: c.bhp,
                 weight_kg: c.weight_kg,
@@ -2251,6 +2292,7 @@ mod tests {
             tags: vec!["#NFS".into(), "f1".into()],
             year: Some(2025),
             author: "VRC Modding Team".into(),
+            url: String::new(),
             country: "USA".into(),
             bhp: Some(1000.0),
             weight_kg: Some(798.0),
@@ -2269,5 +2311,11 @@ mod tests {
         assert!(eval_cm_car_filter("enabled+&brand:VRC", &car, 0.0, false, false));
         assert!(eval_cm_car_filter("enabled+&(new+)", &car, 0.0, false, true));
         assert!(!eval_cm_car_filter("enabled+&(new+)", &car, 0.0, false, false));
+
+        assert_eq!(normalize_author_url("https://www.patreon.com/fenryr"), "https://www.patreon.com/fenryr");
+        assert_eq!(normalize_author_url("www.youtube.com/getturbo"), "https://www.youtube.com/getturbo");
+        assert_eq!(normalize_author_url("racedepartment.com/downloads/123"), "https://racedepartment.com/downloads/123");
+        assert_eq!(normalize_author_url("N/A"), "");
+        assert_eq!(normalize_author_url("javascript:alert(1)"), "");
     }
 }

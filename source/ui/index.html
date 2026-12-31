@@ -350,6 +350,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .tb-meta-k{color:var(--dim);flex:none;min-width:54px}
 .tb-meta-v{color:#eef2f7;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
 .tb-meta-v.author{color:#f5a623}
+.author-link{background:none;border:0;padding:0;margin:0;color:#f5a623;font:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0;text-align:left;text-decoration:none}
+.author-link:hover{color:#ffd23c;text-decoration:underline}
+.author-link .ext-ico{font-size:.82em;opacity:.82;flex:none}
 .tb-meta-v img.tb-flag{height:14px;width:auto;max-width:24px;object-fit:contain;border:1px solid rgba(255,255,255,.22);flex:none}
 .tb-desc{font-size:12.5px;line-height:1.52;color:#bfc5cf;white-space:pre-line}
 .tb-right{min-height:0;min-width:0;display:flex;flex-direction:column;padding:12px 16px;background:#090a0d}
@@ -3958,7 +3961,12 @@ function tbDetHtml() {
       <div class="tb-meta-row"><span class="tb-meta-k">${esc(t("tb_country"))}:</span><span class="tb-meta-v">${esc(displayCountry(tr.country))}${flagImg}</span></div>
       <div class="tb-meta-row"><span class="tb-meta-k">${esc(t("tb_year"))}:</span><span class="tb-meta-v">${tr.year ? esc(String(tr.year)) : "—"}</span></div>
       <div class="tb-meta-row"><span class="tb-meta-k">${esc(t("tb_city"))}:</span><span class="tb-meta-v">${tr.city ? esc(tr.city) : "—"}</span></div>
-      <div class="tb-meta-row"><span class="tb-meta-k">${esc(t("tb_author"))}:</span><span class="tb-meta-v author">${tr.author ? esc(tr.author) : "—"}</span></div>
+      <div class="tb-meta-row"><span class="tb-meta-k">${esc(t("tb_author"))}:</span><span class="tb-meta-v author">${(() => {
+        const aUrl = (lay && lay.url) || tr.url || "";
+        const aName = tr.author || (aUrl ? aUrl.replace(/^https?:\/\/(www\.)?/i, "") : "");
+        if (aUrl) return `<button type="button" class="author-link" data-open-url="${esc(aUrl)}" title="${esc(aUrl)}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(aName)}</span><span class="ext-ico">↗</span></button>`;
+        return aName ? esc(aName) : "—";
+      })()}</span></div>
       <div class="tb-meta-row full"><span class="tb-meta-k">${esc(t("tb_specs"))}:</span><span class="tb-meta-v">${specs.length ? esc(specs.join(", ")) : "—"}</span></div>
     </div>
     <div class="tb-desc">${desc ? esc(desc) : `<span class="dim">${esc(t("tb_no_desc"))}</span>`}</div>`;
@@ -5723,7 +5731,7 @@ function garageScreen() {
             const label = known ? translateCountry(ct) : "–";
             return `<div class="gt-meta-box" title="${esc(known ? label : "")}"><b>${known ? `<img class="gt-meta-flag" src="${flagUrl(ct)}" onerror="this.remove()">` : ""}<span class="gt-meta-txt">${esc(label)}</span></b><span>${esc(t("garage_country"))}</span></div>`;
           })()}
-          <div class="gt-meta-box" title="${esc(sel.author || "")}"><b><span class="gt-meta-txt">${sel.author ? esc(sel.author) : "–"}</span></b><span>${esc(t("garage_author"))}</span></div>
+          <div class="gt-meta-box" title="${esc(sel.url || sel.author || "")}"><b>${sel.url ? `<button type="button" class="author-link" data-open-url="${esc(sel.url)}" title="${esc(sel.url)}"><span class="gt-meta-txt">${esc(sel.author || sel.url.replace(/^https?:\/\/(www\.)?/i, ""))}</span><span class="ext-ico">↗</span></button>` : `<span class="gt-meta-txt">${sel.author ? esc(sel.author) : "–"}</span>`}</b><span>${esc(t("garage_author"))}</span></div>
         </div>
         <div class="gt-actions">
           <button class="btn" id="gt-race-this">${esc(G.pickMode ? t("garage_select_for_qr") : t("garage_race_this"))}</button>
@@ -10422,6 +10430,16 @@ document.addEventListener("keydown", (e) => {
 window.addEventListener("popstate", (e) => {
   if (!e.state || typeof e.state.navIdx !== "number") return;
   if (e.state.navIdx !== NAV.idx) navApply(e.state.navIdx, false);
+});
+
+document.addEventListener("click", (e) => {
+  const btn = e.target && e.target.closest && e.target.closest("[data-open-url]");
+  if (!btn) return;
+  const url = btn.dataset.openUrl;
+  if (!url) return;
+  e.preventDefault();
+  e.stopPropagation();
+  post("/api/open-url", { url }).catch(() => {});
 });
 
 /* ---------------------------------------------------------------- boot */
