@@ -7081,6 +7081,9 @@ function openCarContextMenu(x, y, carId, skinId) {
       <span>${esc(t("ctx_rate"))}</span>
       <div class="gt-rate-row">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="gt-star-btn ${n <= rating ? "on" : ""}" data-ctx-act="rate" data-val="${n}">★</button>`).join("")}</div>
     </div>
+    <button type="button" class="ctx-item" data-ctx-act="folder">${esc(t("ctx_open_folder"))}</button>
+    <button type="button" class="ctx-item" data-ctx-act="skins-folder">${esc(t("ctx_open_skins_folder"))}</button>
+    <div class="ctx-sep"></div>
     ${show3dActive ? `<button type="button" class="ctx-item" data-ctx-act="pause3d">${paused3d ? "▸" : "❚❚"} ${esc(t(paused3d ? "ctx_resume_3d" : "ctx_pause_3d"))}</button>` : ""}
     <button type="button" class="ctx-item" data-ctx-act="fav">${isFav ? "★" : "☆"} ${esc(isFav ? t("ctx_fav_rem") : t("ctx_fav_add"))}</button>
     <button type="button" class="ctx-item" data-ctx-act="nation-pop" data-country="${esc(npCountry)}">${inNationPop ? "✓ " : "+ "}${esc(t(inNationPop ? "ctx_nation_pop_rem" : "ctx_nation_pop_add", { country: npCountryLbl }))}</button>
@@ -7095,8 +7098,6 @@ function openCarContextMenu(x, y, carId, skinId) {
     <button type="button" class="ctx-item" data-ctx-act="content">${esc(t("ctx_open_content"))}</button>
     <button type="button" class="ctx-item" data-ctx-act="transfer-brand">${esc(t("ctx_transfer_brand"))}</button>
     ${cmFound ? `<button type="button" class="ctx-item" data-ctx-act="cm-tab">${esc(t("ctx_open_cm_tab"))}</button>` : ""}
-    <button type="button" class="ctx-item" data-ctx-act="folder">${esc(t("ctx_open_folder"))}</button>
-    <button type="button" class="ctx-item" data-ctx-act="skins-folder">${esc(t("ctx_open_skins_folder"))}</button>
     <div class="ctx-sep"></div>
     <button type="button" class="ctx-item" data-ctx-act="force2d">${forced2d ? "✓ " : ""}${esc(t(forced2d ? "ctx_force_2d_off" : "ctx_force_2d_on"))}</button>
     <button type="button" class="ctx-item" data-ctx-act="hide">${esc(t(hidden ? "ctx_unhide_car" : "ctx_hide_car"))}</button>
@@ -7127,12 +7128,12 @@ function openTrackContextMenu(x, y, trackId, layoutId) {
   const inBrowser = !!($("#browser") && !$("#browser").classList.contains("hidden"));
   m.innerHTML = `
     <div class="ctx-head" title="${esc(title)}">${esc(title)}</div>
-    <button type="button" class="ctx-item" data-ctx-act="track-fav">${isFav ? "★" : "☆"} ${esc(isFav ? t("ctx_fav_rem") : t("ctx_fav_add"))}</button>
-    ${tab === "quick" && !inBrowser ? `<button type="button" class="ctx-item" data-ctx-act="track-change">▸ ${esc(t("ctx_change_track"))}</button>` : ""}
-    <div class="ctx-sep"></div>
     <button type="button" class="ctx-item" data-ctx-act="track-folder">${esc(t("ctx_open_track_folder"))}</button>
     <button type="button" class="ctx-item" data-ctx-act="track-skins-folder">${esc(t("ctx_open_track_skins_folder"))}</button>
     <button type="button" class="ctx-item" data-ctx-act="track-ext-folder">${esc(t("ctx_open_track_ext_folder"))}</button>
+    <div class="ctx-sep"></div>
+    <button type="button" class="ctx-item" data-ctx-act="track-fav">${isFav ? "★" : "☆"} ${esc(isFav ? t("ctx_fav_rem") : t("ctx_fav_add"))}</button>
+    ${tab === "quick" && !inBrowser ? `<button type="button" class="ctx-item" data-ctx-act="track-change">▸ ${esc(t("ctx_change_track"))}</button>` : ""}
     ${aUrl ? `<button type="button" class="ctx-item" data-ctx-act="track-author-url">${esc(t("ctx_open_author_page"))} ↗</button>` : ""}
     ${cmFound ? `<button type="button" class="ctx-item" data-ctx-act="track-cm">${esc(t("ctx_open_cm_tab"))}</button>` : ""}
     <div class="ctx-sep"></div>
