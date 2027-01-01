@@ -489,7 +489,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .bw-foot{display:flex;align-items:center;gap:14px;padding:12px 20px;border-top:1px solid rgba(255,255,255,.25)} .bw-foot .sp{flex:1}
 
 /* ---- career map (linear flow) ---- */
-.pm{overflow:auto;border:1px solid var(--line);background:rgba(6,6,6,.72);padding:26px 28px}
+.pm{overflow:auto;border:1px solid var(--line);background:rgba(6,6,6,.72);padding:16px;box-sizing:border-box;width:calc(100vw - 56px);margin-left:calc(50% - 50vw + 20px)}
 .pm-in{position:relative;width:max-content;min-width:100%}
 .pm-svg{position:absolute;left:0;top:0;pointer-events:none}
 .pm-grid{position:relative;z-index:1;display:grid;grid-template-columns:16px repeat(var(--cols),190px);gap:26px 76px;align-items:center}
@@ -3129,11 +3129,14 @@ function drawMapLines() {
   inn.style.transform = ""; inn.style.width = "max-content"; inn.style.marginLeft = "0";
   const W = inn.scrollWidth, H = inn.scrollHeight;
   // shrink the whole map (cards and lines together) to fit the window, down to a readable size
-  const wrap = inn.parentElement, room = window.innerHeight - wrap.getBoundingClientRect().top - 24;
-  const k = Math.max(0.55, Math.min(1, wrap.clientWidth / W, room / H));
+  const wrap = inn.parentElement, room = window.innerHeight - wrap.getBoundingClientRect().top - 16;
+  // the padding and border are not space the map can use
+  const cs = getComputedStyle(wrap), px = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), py = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 2;
+  const wide = wrap.clientWidth - px;
+  const k = Math.max(0.55, Math.min(1, wide / W, (room - py) / H));
   inn.style.transformOrigin = "top left"; inn.style.transform = `scale(${k})`;
-  inn.style.marginLeft = Math.max(0, (wrap.clientWidth - W * k) / 2) + "px";
-  wrap.style.height = H * k + 4 + "px"; wrap.style.overflow = W * k > wrap.clientWidth + 1 ? "auto" : "hidden";
+  inn.style.marginLeft = Math.max(0, (wide - W * k) / 2) + "px";
+  wrap.style.height = Math.ceil(H * k + py) + "px"; wrap.style.overflow = W * k > wide + 1 ? "auto" : "hidden";
   svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   const box = (id) => { const e = document.getElementById("pc-" + id); return e ? { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight } : null; };
   const stat = {}; S.map.forEach((p) => p.series.forEach((s) => (stat[s.id] = s.status)));
