@@ -219,8 +219,18 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .upd-notes-body ul{margin:3px 0 5px 16px;padding:0}
 .upd-notes-body li{margin:2px 0}
 .upd-notes-body code{background:rgba(255,255,255,.1);padding:0 4px;font-size:11px;color:#fff}
-.upd-note-img{display:block;max-width:100%;max-height:190px;object-fit:contain;margin:6px 0;border:1px solid rgba(255,255,255,.22);background:#080808;cursor:zoom-in}
-.upd-note-img.zoomed{max-height:none;cursor:zoom-out}
+.upd-note-img{display:block;max-width:100%;max-height:190px;object-fit:contain;margin:6px 0;border:1px solid rgba(255,255,255,.22);background:#080808;cursor:zoom-in;transition:border-color .15s,filter .15s}
+.upd-note-img:hover{border-color:#ffd23c;filter:brightness(1.06)}
+.img-lightbox{position:fixed;inset:0;z-index:10050;background:rgba(4,6,10,.92);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:28px 64px;cursor:zoom-out}
+.img-lightbox.hidden{display:none}
+.img-lightbox img{max-width:92vw;max-height:88vh;width:auto;height:auto;object-fit:contain;border:1px solid rgba(255,255,255,.24);box-shadow:0 24px 80px rgba(0,0,0,.8);background:#050608;cursor:zoom-out}
+.img-lb-close{position:fixed;top:18px;right:22px;width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:rgba(14,17,24,.88);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:20px;line-height:1;cursor:pointer}
+.img-lb-close:hover{background:#ff2d6a;border-color:#ff2d6a}
+.img-lb-nav{position:fixed;top:50%;transform:translateY(-50%);width:44px;height:68px;display:flex;align-items:center;justify-content:center;background:rgba(14,17,24,.82);border:1px solid rgba(255,255,255,.28);color:#fff;font-size:28px;line-height:1;cursor:pointer;user-select:none}
+.img-lb-nav:hover{background:rgba(255,210,60,.18);border-color:#ffd23c;color:#ffd23c}
+.img-lb-nav.prev{left:14px}
+.img-lb-nav.next{right:14px}
+.img-lb-cap{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:4px 12px;background:rgba(10,12,16,.84);border:1px solid rgba(255,255,255,.2);color:#e2e6ee;font-size:12px;letter-spacing:.08em}
 .pcstrip{flex:none;display:flex;align-items:center;gap:16px;height:34px;padding:0 26px;background:linear-gradient(90deg,#d8dcdf,#c9cdd1);color:#262a30;clip-path:polygon(0 0,100% 0,calc(100% - 14px) 100%,12px 100%);margin:0 36px 0 20px;user-select:none}
 .pcstrip b{letter-spacing:.14em;text-transform:uppercase;font-size:13px} .pcstrip .sp{flex:1}
 .pcstrip .keys{font-size:11px;letter-spacing:.1em;opacity:.75}
@@ -1063,6 +1073,7 @@ table.sg th .sg-flag { height: 22px; margin-top: 5px; }
 <div id="browser" class="overlay hidden" style="z-index:20"></div>
 <div id="ctx-menu" class="ctx-menu hidden"></div>
 <div id="qr-more-pop" class="qr-more-pop hidden"></div>
+<div id="img-lightbox" class="img-lightbox hidden"></div>
 <script>
 const T = "__TOKEN__";
 const $ = (s) => document.querySelector(s);
@@ -2757,6 +2768,13 @@ function cycleSection(d) {
   render();
 }
 document.addEventListener("keydown", (e) => {
+  const lb = $("#img-lightbox");
+  if (lb && !lb.classList.contains("hidden")) {
+    if (e.key === "Escape") { e.preventDefault(); closeImgLightbox(); return; }
+    if (e.key === "ArrowLeft") { e.preventDefault(); stepImgLightbox(-1); return; }
+    if (e.key === "ArrowRight") { e.preventDefault(); stepImgLightbox(1); return; }
+    return;
+  }
   if (!S) return;
   const tag = e.target && e.target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -3388,6 +3406,51 @@ function syncUpdateBadge() {
   }
 }
 
+let IMG_LB = { list: [], idx: 0 };
+
+function closeImgLightbox() {
+  const lb = $("#img-lightbox");
+  if (!lb) return;
+  lb.classList.add("hidden");
+  lb.innerHTML = "";
+}
+
+function renderImgLightbox() {
+  const lb = $("#img-lightbox");
+  if (!lb || !IMG_LB.list.length) return;
+  const idx = ((IMG_LB.idx % IMG_LB.list.length) + IMG_LB.list.length) % IMG_LB.list.length;
+  IMG_LB.idx = idx;
+  const src = IMG_LB.list[idx];
+  const multi = IMG_LB.list.length > 1;
+  lb.innerHTML = `
+    <button type="button" class="img-lb-close" id="img-lb-close" title="Esc">✕</button>
+    ${multi ? `<button type="button" class="img-lb-nav prev" id="img-lb-prev">‹</button><button type="button" class="img-lb-nav next" id="img-lb-next">›</button>` : ""}
+    <img src="${esc(src)}" alt="">
+    ${multi ? `<div class="img-lb-cap">${idx + 1} / ${IMG_LB.list.length}</div>` : ""}
+  `;
+  lb.classList.remove("hidden");
+  lb.onclick = (e) => {
+    if (e.target.closest("#img-lb-prev")) { e.stopPropagation(); stepImgLightbox(-1); return; }
+    if (e.target.closest("#img-lb-next")) { e.stopPropagation(); stepImgLightbox(1); return; }
+    closeImgLightbox();
+  };
+}
+
+function stepImgLightbox(delta) {
+  if (!IMG_LB.list || IMG_LB.list.length <= 1) return;
+  IMG_LB.idx = (IMG_LB.idx + delta + IMG_LB.list.length) % IMG_LB.list.length;
+  renderImgLightbox();
+}
+
+function openImgLightboxFromEl(imgEl) {
+  if (!imgEl) return;
+  const box = imgEl.closest(".upd-notes-body");
+  const imgs = box ? [...box.querySelectorAll("img.upd-note-img")].map((x) => x.getAttribute("src")).filter(Boolean) : [imgEl.getAttribute("src")];
+  const cur = imgEl.getAttribute("src");
+  IMG_LB = { list: imgs.length ? imgs : [cur], idx: Math.max(0, imgs.indexOf(cur)) };
+  renderImgLightbox();
+}
+
 function isSafeReleaseImgUrl(u) {
   return /^https:\/\/(github\.com\/user-attachments\/|user-images\.githubusercontent\.com\/|raw\.githubusercontent\.com\/|private-user-images\.githubusercontent\.com\/|camo\.githubusercontent\.com\/)/i.test(u || "");
 }
@@ -3411,20 +3474,20 @@ function renderReleaseNotesHtml(raw) {
     const imgTag = line.match(/^<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*\/?>$/i);
     if (imgTag && isSafeReleaseImgUrl(imgTag[1])) {
       closeUl();
-      out.push(`<img class="upd-note-img" src="${esc(imgTag[1])}" loading="lazy" onclick="this.classList.toggle('zoomed')" alt="">`);
+      out.push(`<img class="upd-note-img" src="${esc(imgTag[1])}" loading="lazy" onclick="openImgLightboxFromEl(this)" alt="">`);
       continue;
     }
     // Markdown image ![alt](https://...)
     const mdImg = line.match(/^!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)$/);
     if (mdImg && isSafeReleaseImgUrl(mdImg[2])) {
       closeUl();
-      out.push(`<img class="upd-note-img" src="${esc(mdImg[2])}" loading="lazy" onclick="this.classList.toggle('zoomed')" alt="${esc(mdImg[1])}">`);
+      out.push(`<img class="upd-note-img" src="${esc(mdImg[2])}" loading="lazy" onclick="openImgLightboxFromEl(this)" alt="${esc(mdImg[1])}">`);
       continue;
     }
     const h = line.match(/^#{1,4}\s+(.+)$/);
     if (h) {
       closeUl();
-      out.push(`<h4>${fmtInline(h[1])}</h4>`);
+      out.push(`<h4>${fmtInline(h[1].replace(/\s+#+\s*$/, ""))}</h4>`);
       continue;
     }
     const li = line.match(/^[-*]\s+(.+)$/);
