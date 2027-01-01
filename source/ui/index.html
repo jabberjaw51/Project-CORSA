@@ -489,7 +489,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .bw-foot{display:flex;align-items:center;gap:14px;padding:12px 20px;border-top:1px solid rgba(255,255,255,.25)} .bw-foot .sp{flex:1}
 
 /* ---- career map (linear flow) ---- */
-.pm{overflow:auto;border:1px solid var(--line);background:rgba(6,6,6,.72);padding:16px;box-sizing:border-box;width:calc(100vw - 56px);margin-left:calc(50% - 50vw + 20px)}
+.pm{overflow:auto;border:1px solid var(--line);background:rgba(6,6,6,.72);padding:16px;box-sizing:border-box;width:100%}
+main:has(#pm-in){max-width:none;overflow-x:hidden;padding-bottom:12px} /* the map uses the whole window width */
 .pm-in{position:relative;width:max-content;min-width:100%}
 .pm-svg{position:absolute;left:0;top:0;pointer-events:none}
 .pm-grid{position:relative;z-index:1;display:grid;grid-template-columns:16px repeat(var(--cols),190px);gap:26px 76px;align-items:center}
@@ -3134,7 +3135,7 @@ function drawMapLines() {
   inn.style.transform = ""; inn.style.width = "max-content"; inn.style.marginLeft = "0";
   const W = inn.scrollWidth, H = inn.scrollHeight;
   // shrink the whole map (cards and lines together) to fit the window, down to a readable size
-  const wrap = inn.parentElement, room = window.innerHeight - wrap.getBoundingClientRect().top - 16;
+  const wrap = inn.parentElement, room = window.innerHeight - (wrap.getBoundingClientRect().top + (wrap.closest("main")?.scrollTop || 0)) - 14;
   // the padding and border are not space the map can use
   const cs = getComputedStyle(wrap), px = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), py = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 2;
   const wide = wrap.clientWidth - px;
@@ -3160,7 +3161,8 @@ function drawMapLines() {
   edges.sort((x, y) => rank[x.cls] - rank[y.cls]);
   svg.innerHTML = edges.map((e) => `<path class="ln ${e.cls}" ${e.dash ? 'stroke-dasharray="7 6"' : ""} d="${e.d}"/>`).join("");
 }
-window.addEventListener("resize", () => { if (tab === "map") drawMapLines(); });
+// draw again once the layout has settled: maximizing can report the new size late
+window.addEventListener("resize", () => { if (tab !== "map") return; drawMapLines(); clearTimeout(window.mapTimer); window.mapTimer = setTimeout(drawMapLines, 150); });
 function driverScreen(c) {
   const h = c.hall, ss = c.season_stats;
   const tiles = [["stat_seasons", h.seasons], ["stat_titles", h.titles], ["stat_wins", h.wins], ["stat_podiums", h.podiums], ["stat_poles", h.poles]];
