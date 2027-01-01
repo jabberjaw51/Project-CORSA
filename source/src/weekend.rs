@@ -362,10 +362,26 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
                 ],
             );
         }
-        QuickMode::Race | QuickMode::Weekend => {
+        QuickMode::Race => {
+            // Direct race from the starting grid (never prepend Practice/Qualify even if
+            // leftover practice_min / quali_min values were saved from Weekend mode).
+            let total_cars = (1 + ai_list.len()) as u32;
+            let mut race_kv = vec![
+                ("NAME", "Quick Race".into()),
+                ("TYPE", "3".into()),
+                ("SPAWN_SET", spawn("START")),
+                ("LAPS", spec.race_laps.max(1).to_string()),
+                ("DURATION_MINUTES", "0".into()),
+            ];
+            if let Some(pos) = spec.starting_position {
+                race_kv.push(("STARTING_POSITION", pos.clamp(1, total_cars).to_string()));
+            }
+            ini.replace_section("SESSION_0", race_kv);
+        }
+        QuickMode::Weekend => {
             let mut n = 0;
-            let prac = if spec.mode == QuickMode::Weekend && spec.practice_min == 0 && spec.quali_min == 0 { 15 } else { spec.practice_min };
-            let qual = if spec.mode == QuickMode::Weekend && spec.practice_min == 0 && spec.quali_min == 0 { 15 } else { spec.quali_min };
+            let prac = if spec.practice_min == 0 && spec.quali_min == 0 { 15 } else { spec.practice_min };
+            let qual = if spec.practice_min == 0 && spec.quali_min == 0 { 15 } else { spec.quali_min };
             if prac > 0 {
                 ini.replace_section(
                     &format!("SESSION_{n}"),
@@ -390,19 +406,13 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
                 );
                 n += 1;
             }
-            let total_cars = (1 + ai_list.len()) as u32;
-            let mut race_kv = vec![
-                ("NAME", if spec.mode == QuickMode::Weekend { "Race".into() } else { "Quick Race".into() }),
+            let race_kv = vec![
+                ("NAME", "Race".into()),
                 ("TYPE", "3".into()),
                 ("SPAWN_SET", spawn("START")),
                 ("LAPS", spec.race_laps.max(1).to_string()),
                 ("DURATION_MINUTES", "0".into()),
             ];
-            if spec.mode == QuickMode::Race {
-                if let Some(pos) = spec.starting_position {
-                    race_kv.push(("STARTING_POSITION", pos.clamp(1, total_cars).to_string()));
-                }
-            }
             ini.replace_section(&format!("SESSION_{n}"), race_kv);
         }
     }
@@ -564,6 +574,33 @@ mod tests {
         assert_eq!(t.get("RACE", "CARS"), Some("3"));
         assert_eq!(t.get("SESSION_0", "TYPE"), Some("1"));
         assert_eq!(t.get("SESSION_0", "SPAWN_SET"), Some("PIT"));
+
+        // Direct Race must ignore leftover practice_min / quali_min from Weekend mode and
+        // always launch SESSION_0 on the starting grid (SPAWN_SET=START).
+        let mut race_with_stale_wk = base.clone();
+        race_with_stale_wk.mode = QuickMode::Race;
+        race_with_stale_wk.practice_min = 15;
+        race_with_stale_wk.quali_min = 15;
+        let rw = build_quick_race_ini(&tpl, &race_with_stale_wk);
+        assert_eq!(rw.get("SESSION_0", "TYPE"), Some("3"));
+        assert_eq!(rw.get("SESSION_0", "SPAWN_SET"), Some("START"));
+        assert_eq!(rw.get("SESSION_0", "STARTING_POSITION"), Some("2"));
+        assert!(!rw.has_section("SESSION_1"));
+        assert!(!rw.has_section("SESSION_2"));
+
+        // Weekend mode must include Practice + Qualify + Race.
+        let mut wk = base.clone();
+        wk.mode = QuickMode::Weekend;
+        wk.practice_min = 10;
+        wk.quali_min = 12;
+        let w = build_quick_race_ini(&tpl, &wk);
+        assert_eq!(w.get("SESSION_0", "TYPE"), Some("1"));
+        assert_eq!(w.get("SESSION_0", "SPAWN_SET"), Some("PIT"));
+        assert_eq!(w.get("SESSION_0", "DURATION_MINUTES"), Some("10"));
+        assert_eq!(w.get("SESSION_1", "TYPE"), Some("2"));
+        assert_eq!(w.get("SESSION_1", "DURATION_MINUTES"), Some("12"));
+        assert_eq!(w.get("SESSION_2", "TYPE"), Some("3"));
+        assert_eq!(w.get("SESSION_2", "SPAWN_SET"), Some("START"));
     }
 }
 

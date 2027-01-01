@@ -10368,9 +10368,11 @@ function quickRaceScreen() {
   </div>
   <div class="nc-bar">
     <div class="field"><label>${esc(t("qr_driver_lbl"))}</label><input id="qr-driver" maxlength="24" style="width:150px" value="${esc(QR.driverName)}"></div>
-    ${QR.mode === "race" || QR.mode === "weekend" ? `
+    ${QR.mode === "weekend" ? `
       <div class="field"><label>${esc(t("practice"))}</label><input id="qr-prac" type="number" min="0" max="60" value="${QR.practiceMin}"> <span class="sub">${esc(t("min_unit"))}</span></div>
       <div class="field"><label>${esc(t("qualifying"))}</label><input id="qr-qual" type="number" min="0" max="60" value="${QR.qualiMin}"> <span class="sub">${esc(t("min_unit"))}</span></div>
+      <div class="field"><label>${esc(t("race_laps"))}</label><input id="qr-laps" type="number" min="1" max="200" value="${QR.laps}"></div>
+    ` : QR.mode === "race" ? `
       <div class="field"><label>${esc(t("race_laps"))}</label><input id="qr-laps" type="number" min="1" max="200" value="${QR.laps}"></div>
     ` : ""}
     <div style="flex:1"></div>
@@ -11005,8 +11007,8 @@ async function startQuickRace() {
       ai_aggression_min: QR.aiAggrMin,
       laps: QR.laps,
       drag_matches: QR.dragMatches || 3,
-      practice_min: QR.practiceMin,
-      quali_min: QR.qualiMin,
+      practice_min: QR.mode === "weekend" ? QR.practiceMin : 0,
+      quali_min: QR.mode === "weekend" ? QR.qualiMin : 0,
       penalties: QR.penalties,
       jump_start_penalty: QR.jumpStartPenalty,
       track_grip: QR.trackGrip > 0 ? QR.trackGrip : null,
