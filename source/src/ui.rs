@@ -810,8 +810,8 @@ fn state(sh: &Arc<Shared>) -> Result<Value> {
         let g = &s.groups[0];
         let car = g.cars.first().cloned().unwrap_or_default();
         let car_info = cars_arc.as_ref().and_then(|list| list.iter().find(|c| c.id == car));
-        let car_ok = car_info.map(|c| c.skins > 0).unwrap_or(false);
-        let car_name = car_info.map(|c| c.name.clone()).unwrap_or_else(|| car.clone());
+        let car_ok = career::is_unset_car(&car) || car_info.map(|c| c.skins > 0).unwrap_or(false);
+        let car_name = car_info.map(|c| c.name.clone()).unwrap_or_else(|| if career::is_unset_car(&car) { "Kart (choose a mod)".into() } else { car.clone() });
         let missing_tracks = tracks_arc
             .as_ref()
             .map(|list| {
@@ -973,7 +973,7 @@ fn map_json(data: &career::CareerData, current: Option<&str>, visited: &BTreeSet
 
 fn path_titles() -> Value {
     json!({
-        "entry": "Starting out", "formulas": "Single-seaters", "indy": "Indy", "nascar": "NASCAR",
+        "karting": "Karting", "entry": "Starting out", "formulas": "Single-seaters", "indy": "Indy", "nascar": "NASCAR",
         "stock": "Stock cars", "touring": "Touring", "gt": "GT & endurance"
     })
 }
@@ -1169,6 +1169,7 @@ fn api_new(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
         let pool = career::resolve_cars(g, &catalog);
         let missing: Vec<String> = pool
             .iter()
+            .filter(|id| !career::is_unset_car(id))
             .filter(|id| !catalog.iter().any(|c| c.id == **id) || content::skins(&paths.ac, id).is_empty())
             .cloned()
             .collect();
@@ -1191,12 +1192,40 @@ fn api_new(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     Ok(json!({"ok": true}))
 }
 
+/// Before a kart weekend: put the kart the player has since chosen into the season, or
+/// explain how to choose one.
+fn fit_karts(sh: &Arc<Shared>) -> Result<()> {
+    let paths = sh.paths.lock().unwrap().clone();
+    let Ok(mut save) = play::read_save(&paths.save) else { return Ok(()) };
+    if !save.season.roster.iter().any(|e| career::is_unset_car(&e.car)) {
+        return Ok(());
+    }
+    let data = play::load_data()?;
+    let series = data.series(&save.series)?;
+    let (_, cars) = cached(sh);
+    for (i, e) in save.season.roster.iter_mut().enumerate() {
+        let pool: Vec<String> = pool_of(series.group(&e.group)?, &cars).into_iter().filter(|id| cars.iter().any(|c| c.id == *id && c.skins > 0)).collect();
+        if pool.is_empty() {
+            if play::load_config().lang.is_some_and(|l| l.starts_with("pt")) {
+                bail!("Escolha um kart antes de começar: instale um mod de kart e selecione-o em Configurações > Personalizar categorias > {}.", series.name);
+            }
+            bail!("Set up a kart first: install a kart mod, then choose it in Settings > Customize series > {}.", series.name);
+        }
+        e.car = pool[e.rank % pool.len()].clone();
+        let skins = content::skins(&paths.ac, &e.car);
+        let k = if series.shared_livery { e.rank } else { i };
+        e.skin = if skins.is_empty() { String::new() } else { skins[k % skins.len()].clone() };
+    }
+    play::write_save(&paths.save, &save)
+}
+
 fn api_play(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     let opts = PlayOpts {
         practice: body["practice"].as_u64().unwrap_or(10).min(60) as u32,
         quali: body["quali"].as_u64().unwrap_or(10).min(60) as u32,
         laps: body["laps"].as_u64().filter(|l| *l > 0).map(|l| l as u32),
     };
+    fit_karts(sh)?;
     {
         let mut st = sh.play.lock().unwrap();
         if st.state == "running" {

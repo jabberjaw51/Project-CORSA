@@ -394,7 +394,7 @@ pub fn auto_adapt(
 
         // 2. Adapt cars per class.
         if !valid_cars.is_empty() {
-            for g in &s.groups {
+            for g in s.groups.iter().filter(|g| !g.cars.iter().any(|c| crate::career::is_unset_car(c))) {
                 let norm = |t: &str| t.trim_start_matches('#').to_lowercase();
                 let current_ids: Vec<String> = if !g.cars.is_empty() {
                     g.cars.clone()

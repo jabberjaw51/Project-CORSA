@@ -110,7 +110,7 @@ pub struct SeriesDef {
     pub id: String,
     pub name: String,
     pub path: String,
-    pub tier: u32,
+    pub tier: i32,
     /// Race-day time range in hours (default comes from the weather settings).
     #[serde(default)]
     pub time_of_day: Option<[f64; 2]>,
@@ -219,6 +219,11 @@ impl SeriesDef {
 }
 
 /// Cars of a class: explicit ids, or tag query over the installed catalog.
+/// Stand-in car of the kart series: the game ships no karts, so the player picks a mod.
+pub fn is_unset_car(id: &str) -> bool {
+    id.starts_with("set_your_")
+}
+
 pub fn resolve_cars(g: &GroupDef, catalog: &[Car]) -> Vec<String> {
     if !g.cars.is_empty() {
         return g.cars.clone();
@@ -1358,7 +1363,7 @@ mod tests {
             }
         }
         // every start series is reachable and there are two of them
-        assert_eq!(d.series.iter().filter(|s| s.entry).count(), 2);
+        assert_eq!(d.series.iter().filter(|s| s.entry).count(), 3);
     }
 
     #[test]

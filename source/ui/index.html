@@ -2836,27 +2836,30 @@ function setupScreen() {
 }
 
 let chosen = null;
-const PATH_COLOR = { entry: "#e6e6e6", formulas: "#ff2d7a", indy: "#b388ff", nascar: "#ff8a3c", stock: "#ffd23c", touring: "#7be08a", gt: "#37d4ff" };
+const PATH_COLOR = { karting: "#ffffff", entry: "#e6e6e6", formulas: "#ff2d7a", indy: "#b388ff", nascar: "#ff8a3c", stock: "#ffd23c", touring: "#7be08a", gt: "#37d4ff" };
 
 /* Abarth Cup and GR86 Cup (both tier-0 "entry" series) don't get their own
    rows: each one folds into the row of whichever path it's displayed
    alongside, so the grid reads as one compact table instead of two
    orphan rows up top. Change the right-hand side to move them elsewhere. */
-const ENTRY_ROW = { abarth_cup: "nascar", gr86_cup: "stock" };
+const ENTRY_ROW = { kart: "nascar", kart_shifter: "nascar", abarth_cup: "nascar", gr86_cup: "stock" };
+const FOLDED = ["entry", "karting"]; // shown inside other rows
+const mapTiers = () => { const all = S.map.flatMap((p) => p.series.map((s) => s.tier)); const lo = Math.min(...all); return Array.from({ length: Math.max(...all) - lo + 1 }, (_, i) => lo + i); };
+const tierName = (n) => n < 0 ? "Karting" : n === 0 ? t("start_col") : t("Tier_n", { n });
 function buildMapRows(names) {
   const byPath = {}, order = [];
   for (const p of S.map) {
-    if (p.path === "entry") continue;
+    if (FOLDED.includes(p.path)) continue;
     const cells = {};
     p.series.forEach((s) => (cells[s.tier] = s));
     byPath[p.path] = { label: tPath(p.path, names[p.path]), color: PATH_COLOR[p.path] || "#fff", cells };
     order.push(p.path);
   }
   for (const p of S.map) {
-    if (p.path !== "entry") continue;
+    if (!FOLDED.includes(p.path)) continue;
     for (const s of p.series) {
       const row = byPath[ENTRY_ROW[s.id]];
-      if (row) row.cells[0] = s;
+      if (row) row.cells[s.tier] = s;
     }
   }
   return order.map((p) => byPath[p]);
@@ -2874,12 +2877,11 @@ function tile(s, color, extra) {
 function tierGrid(selectedId, mode) {
   const names = S.path_names || {};
   const rows = buildMapRows(names);
-  const maxTier = Math.max(...S.map.flatMap((p) => p.series.map((s) => s.tier)));
-  const cols = maxTier + 1;
-  let h = `<div class="tg" style="--cols:${cols}"><div></div>` + Array.from({ length: cols }, (_, i) => `<div class="th">${esc(i === 0 ? t("start_col") : t("Tier_n", { n: i }))}</div>`).join("");
+  const tiers = mapTiers();
+  let h = `<div class="tg" style="--cols:${tiers.length}"><div></div>` + tiers.map((n) => `<div class="th">${esc(tierName(n))}</div>`).join("");
   for (const r of rows) {
     h += `<div class="rh"></div>`;
-    for (let i = 0; i < cols; i++) {
+    for (const i of tiers) {
       const s = r.cells[i];
       h += s ? tile(s, r.color, (mode === "new" && s.id === selectedId ? "on" : "") + (mode === "map" && s.id === selectedId ? " sel" : "")) : '<div class="gap"></div>';
     }
@@ -2936,12 +2938,25 @@ function lastResult(c) {
   const done = c.calendar.filter((e) => e.result);
   return done.length ? done[done.length - 1] : null;
 }
+/* Only before the very first kart race: leave karting and start in a cup instead. */
+function skipKarting(c) {
+  if (c.series.id !== "kart" || (c.history || []).length || c.calendar.some((e) => e.result)) return "";
+  return `<div class="card" style="margin:0 0 18px"><b>Skip kart series</b><div class="row" style="justify-content:flex-start;margin-top:10px">
+    <button class="btn ghost" data-skipkart="abarth_cup">Abarth Cup</button><button class="btn ghost" data-skipkart="gr86_cup">GR86 Cup</button></div></div>`;
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest && e.target.closest("[data-skipkart]");
+  if (!b) return;
+  try { await post("/api/new", { series: b.dataset.skipkart, name: S.career.player, force: true }); await refresh(); }
+  catch (x) { alert(x.message); }
+});
 function missingBanner(c) {
   const parts = [];
-  if (c.missing_cars && c.missing_cars.length) parts.push(t("missing_cars_lbl", { list: c.missing_cars.join(", ") }));
+  const gone = (c.missing_cars || []).filter((id) => !id.startsWith("set_your_")); // unset karts get their own message at Start
+  if (gone.length) parts.push(t("missing_cars_lbl", { list: gone.join(", ") }));
   if (c.next_missing_track) parts.push(t("missing_track_lbl", { track: c.next_missing_track }));
-  if (!parts.length) return "";
-  return `<div class="err" style="margin:0 0 18px"><div>${esc(t("missing_content_banner", { items: parts.join(" · ") }))}</div>
+  if (!parts.length) return skipKarting(c);
+  return skipKarting(c) + `<div class="err" style="margin:0 0 18px"><div>${esc(t("missing_content_banner", { items: parts.join(" · ") }))}</div>
     <div class="row" style="justify-content:flex-start;margin-top:10px"><button class="btn" onclick="runAutoAdapt(null)">${esc(t("auto_adapt_btn"))}</button><button class="btn ghost" onclick="openEditor('${esc(c.series.id)}')">${esc(t("choose_manually_btn"))}</button></div></div>`;
 }
 function homeScreen(c) {
@@ -3088,11 +3103,11 @@ function pmCard(s, color, c) {
 function mapScreen(c) {
   const names = S.path_names || {};
   const rows = buildMapRows(names);
-  const cols = Math.max(...S.map.flatMap((p) => p.series.map((s) => s.tier))) + 1;
-  let g = `<div></div>` + Array.from({ length: cols }, (_, i) => `<div class="th">${esc(i === 0 ? t("start_col") : t("Tier_n", { n: i }))}</div>`).join("");
+  const tiers = mapTiers(), cols = tiers.length;
+  let g = `<div></div>` + tiers.map((n) => `<div class="th">${esc(tierName(n))}</div>`).join("");
   for (const r of rows) {
     g += `<div class="rh"></div>`;
-    for (let i = 0; i < cols; i++) g += r.cells[i] ? pmCard(r.cells[i], r.color, c) : "<div></div>";
+    for (const i of tiers) g += r.cells[i] ? pmCard(r.cells[i], r.color, c) : "<div></div>";
   }
   return `<h2 class="upper" style="font-size:13px;margin-bottom:6px">${esc(t("sec_map"))}</h2>
     <p class="sub">${esc(t("map_desc"))}</p>
@@ -3103,7 +3118,14 @@ function mapScreen(c) {
 function drawMapLines() {
   const inn = $("#pm-in"), svg = $("#pm-svg");
   if (!inn || !svg || !S || !S.map) return;
+  inn.style.transform = ""; inn.style.width = "max-content"; inn.style.marginLeft = "0";
   const W = inn.scrollWidth, H = inn.scrollHeight;
+  // shrink the whole map (cards and lines together) to fit the window, down to a readable size
+  const wrap = inn.parentElement, room = window.innerHeight - wrap.getBoundingClientRect().top - 24;
+  const k = Math.max(0.55, Math.min(1, wrap.clientWidth / W, room / H));
+  inn.style.transformOrigin = "top left"; inn.style.transform = `scale(${k})`;
+  inn.style.marginLeft = Math.max(0, (wrap.clientWidth - W * k) / 2) + "px";
+  wrap.style.height = H * k + 4 + "px"; wrap.style.overflow = W * k > wrap.clientWidth + 1 ? "auto" : "hidden";
   svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   const box = (id) => { const e = document.getElementById("pc-" + id); return e ? { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight } : null; };
   const stat = {}; S.map.forEach((p) => p.series.forEach((s) => (stat[s.id] = s.status)));

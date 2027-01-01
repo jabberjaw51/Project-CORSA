@@ -905,8 +905,10 @@
     17.0
    ],
    "shared_livery": true
-  }
- ],
+  },
+    {"id": "kart", "name": "Kart", "path": "karting", "tier": -2, "groups": [{"name": "Kart", "teams": 6, "entries": 2, "cars": ["set_your_kart"]}], "calendar": [{"track": "magione"}, {"track": "ks_brands_hatch", "layout": "indy"}, {"track": "ks_silverstone", "layout": "national"}, {"track": "ks_vallelunga", "layout": "classic_circuit"}], "entry": true, "ai_level": 82, "ai_aggression": 10, "exits": [{"to": "kart_shifter", "kind": "choice", "min_score": 40}], "short": "KART"},
+    {"id": "kart_shifter", "name": "Kart Shifter", "path": "karting", "tier": -1, "groups": [{"name": "Kart", "teams": 6, "entries": 2, "cars": ["set_your_shifter_kart"]}], "calendar": [{"track": "magione"}, {"track": "ks_brands_hatch", "layout": "indy"}, {"track": "ks_silverstone", "layout": "national"}, {"track": "ks_vallelunga", "layout": "classic_circuit"}], "entry": false, "ai_level": 82, "ai_aggression": 10, "exits": [{"to": "abarth_cup", "kind": "choice", "min_score": 40}, {"to": "gr86_cup", "kind": "choice", "min_score": 40}], "short": "KZ"}
+  ],
  "weather": {
   "allow_rain": true,
   "time_of_day": [
