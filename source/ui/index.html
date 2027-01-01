@@ -2715,7 +2715,7 @@ function hubTiles(c) {
     { key: "calendar", title: t("sec_calendar"), bg: tr(lastEv === bgEv && c.calendar.length > 1 ? c.calendar[Math.floor(c.calendar.length / 2)] : lastEv), label: t("rounds_complete", { done, total: c.calendar.length }) },
     { key: "standings", title: t("sec_standings"), bg: carImg(lead.car_id, lead.skin), label: me ? t("you_pos_pts", { pos: me.pos, pts: me.points }) : "", right: t("leader_name", { name: lead.name }) },
     { key: "team", title: t("sec_team"), bg: carImg(c.team.car, c.team.skin), label: c.team.name, rightHtml: teamStars(c.team.rank, c.team.teams) },
-    { key: "map", title: t("sec_map"), bg: "", extra: collage, label: `${c.series.name} · ${t("tier_n", { n: c.series.tier })}` },
+    { key: "map", title: t("sec_map"), bg: "", extra: collage, label: `${c.series.name} · ${c.series.tier < 0 ? "Kart" : t("tier_n", { n: c.series.tier + 1 })}` },
     { key: "driver", title: t("sec_driver"), bg: "", extra: avatarHtml(c.player, true), label: `★ ${pl(h.titles, "title")} · ${pl(h.wins, "win")} · ${pl(h.podiums, "podium")}` },
   );
   return tiles;
@@ -2852,7 +2852,12 @@ const PATH_COLOR = { karting: "#ffffff", entry: "#e6e6e6", formulas: "#ff2d7a", 
 const ENTRY_ROW = { kart: "nascar", kart_shifter: "nascar", abarth_cup: "nascar", gr86_cup: "stock" };
 const FOLDED = ["entry", "karting"]; // shown inside other rows
 const mapTiers = () => { const all = S.map.flatMap((p) => p.series.map((s) => s.tier)); const lo = Math.min(...all); return Array.from({ length: Math.max(...all) - lo + 1 }, (_, i) => lo + i); };
-const tierName = (n) => n < 0 ? "Karting" : n === 0 ? t("start_col") : t("Tier_n", { n });
+// One "Kart" title spans both kart columns; cups are Tier 1. `here` is the tier of the current series.
+const tierHead = (tiers, here) => {
+  const karts = tiers.filter((n) => n < 0).length;
+  const th = (label, on, span) => `<div class="th" style="${span ? `grid-column:span ${span};` : ""}${on ? "color:var(--accent);font-weight:700" : ""}">${esc(label)}</div>`;
+  return (karts ? th("Kart", here < 0, karts) : "") + tiers.filter((n) => n >= 0).map((n) => th(t("Tier_n", { n: n + 1 }), here === n)).join("");
+};
 function buildMapRows(names) {
   const byPath = {}, order = [];
   for (const p of S.map) {
@@ -2885,7 +2890,7 @@ function tierGrid(selectedId, mode) {
   const names = S.path_names || {};
   const rows = buildMapRows(names);
   const tiers = mapTiers();
-  let h = `<div class="tg" style="--cols:${tiers.length}"><div></div>` + tiers.map((n) => `<div class="th">${esc(tierName(n))}</div>`).join("");
+  let h = `<div class="tg" style="--cols:${tiers.length}"><div></div>` + tierHead(tiers, (S.map.flatMap((p) => p.series).find((s) => s.id === selectedId) || {}).tier);
   for (const r of rows) {
     h += `<div class="rh"></div>`;
     for (const i of tiers) {
@@ -3112,7 +3117,7 @@ function mapScreen(c) {
   const names = S.path_names || {};
   const rows = buildMapRows(names);
   const tiers = mapTiers(), cols = tiers.length;
-  let g = `<div></div>` + tiers.map((n) => `<div class="th">${esc(tierName(n))}</div>`).join("");
+  let g = `<div></div>` + tierHead(tiers, c.series.tier);
   for (const r of rows) {
     g += `<div class="rh"></div>`;
     for (const i of tiers) g += r.cells[i] ? pmCard(r.cells[i], r.color, c) : "<div></div>";
