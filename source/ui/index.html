@@ -1065,6 +1065,19 @@ table.sg td.p3 { background: #cd7f32; color: #111; font-weight: 700; }
 table.sg td.dsq { background: #000; color: #fff; font-weight: 700; }
 .sg-flag { height: 16px; vertical-align: middle; }
 table.sg th .sg-flag { height: 22px; margin-top: 5px; }
+.cd{flex:1;min-height:0;display:flex;gap:18px;padding:14px 24px}
+.cd aside{width:300px;flex:none;overflow:auto;display:flex;flex-direction:column;gap:6px;border-right:1px dashed rgba(255,255,255,.2);padding-right:16px}
+.cd section{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.cd-h{background:var(--accent);color:#fff;font-weight:800;text-transform:uppercase;padding:8px 14px;clip-path:polygon(0 0,94% 0,100% 50%,94% 100%,0 100%)}
+.cd-f{display:flex;flex-direction:column;gap:5px;padding:8px 10px;color:#ccc}
+.cd-f:focus-within{background:var(--accent);color:#fff}
+.cd-f input,.cd-f select{width:100%;background:#101010;color:#fff;border:1px solid rgba(255,255,255,.3);padding:8px;font-size:15px}
+.cd-pic{display:flex;align-items:center;gap:10px;padding:8px 10px}
+.cd-map{flex:1;min-height:0;overflow:hidden}
+.cd-fit{width:max-content;min-width:900px;transform-origin:top left}
+.cd-sel{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:8px} .cd-sel img{height:48px}
+#app:has(.cd) .pcstrip{font-size:30px;font-weight:200}
+#app:has(.cd) .pcstrip > :not(.strip-nav){font-size:30px;font-weight:200;letter-spacing:.04em}
 </style>
 </head>
 <body>
@@ -1178,6 +1191,11 @@ const I18N = {
     legend_open_later: "Open up later",
     selected_label: "Selected",
     driver_name: "Driver name",
+    create_driver: "Create a driver",
+    forename: "Forename",
+    surname: "Surname",
+    nationality_lbl: "Nationality",
+    car_number: "Car number",
     choose_picture: "Choose your profile picture",
     kart_mods_hint: "The kart series need a kart mod. Install one, then choose it under Choose cars / tracks.",
     player_default: "Player",
@@ -1886,6 +1904,11 @@ const I18N = {
     legend_open_later: "Desbloqueiam depois",
     selected_label: "Selecionada",
     driver_name: "Nome do piloto",
+    create_driver: "Crie um piloto",
+    forename: "Nome",
+    surname: "Sobrenome",
+    nationality_lbl: "Nacionalidade",
+    car_number: "Número do carro",
     choose_picture: "Escolha sua foto de perfil",
     kart_mods_hint: "As categorias de kart precisam de um mod de kart. Instale um e selecione-o em Escolher carros / pistas.",
     player_default: "Piloto",
@@ -2638,7 +2661,7 @@ function topBar(strip, c, showBack, backTo, isEditor) {
   </span>` : "";
   const updAvail = !!(typeof UPD !== "undefined" && UPD && UPD.available);
   return `<div class="pcbar"><i class="ln l1"></i><i class="ln l3"></i><i class="ln l2"></i><div class="pcl"><img class="pclogo-bars" src="${LOGO_BARS}" alt=""><img class="pclogo-project" src="${LOGO_PROJECT}" alt="Project"><img class="pclogo-corsa" src="${LOGO_CORSA}" alt="Corsa"></div>
-      <div class="grad"><div class="who"><b>${who}</b><span>${car}</span></div>${avatarHtml(c ? c.player : "?")}<button class="opt ${updAvail ? "has-update" : ""}" id="gear" title="${esc(updAvail ? t("upd_badge_tip", { ver: UPD.latest_version }) : t("options_title"))}"><small>${esc(t("options"))}</small><span>⚙</span>${updAvail ? '<i class="upd-dot" aria-hidden="true"></i>' : ""}</button></div></div>
+      <div class="grad"><div class="who"><b>${who}${c && S.driver && S.driver.number ? ` #${S.driver.number}` : ""}</b><span>${car}</span></div>${avatarHtml(c ? c.player : "?")}<button class="opt ${updAvail ? "has-update" : ""}" id="gear" title="${esc(updAvail ? t("upd_badge_tip", { ver: UPD.latest_version }) : t("options_title"))}"><svg viewBox="0 0 24 24" width="22" height="22" stroke="#fff" stroke-width="2.4" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>${updAvail ? '<i class="upd-dot" aria-hidden="true"></i>' : ""}</button></div></div>
     <div class="pcstrip">${showBack ? `<button class="back" id="back" data-to="${backTo || "hub"}">‹ ${esc(backTo === "home" ? t("back_home") : c ? t("back_hub") : t("back_generic"))}</button>` : ""}<b>${esc(strip)}</b><span class="sp"></span>${quickNav}${showBack ? hints : ""}</div>`;
 }
 
@@ -2924,30 +2947,44 @@ function findSeries(id) {
   for (const p of S.map) for (const s of p.series) if (s.id === id) return s;
   return null;
 }
+const NATIONS = ["Argentina","Australia","Austria","Belgium","Brazil","Bulgaria","Canada","Chile","China","Colombia","Czech Republic","Denmark","Finland","France","Germany","Hungary","India","Ireland","Italy","Japan","Mexico","Monaco","Netherlands","New Zealand","Norway","Poland","Portugal","Spain","Sweden","Switzerland","United Kingdom","United States","Uruguay","Venezuela"];
+let draft = null; // what has been typed, kept while the screen is redrawn
 function newCareerScreen() {
   if (!chosen && S.starts.length) chosen = S.starts[0].id;
   const st = S.starts.find((x) => x.id === chosen);
-  const keep = document.getElementById("n-name") ? document.getElementById("n-name").value : t("player_default");
+  draft = draft || { first: "", last: "", nat: (S.driver && S.driver.nationality) || "Brazil", num: (S.driver && S.driver.number) || 1 };
   const startMissing = st && (!st.car_ok || st.missing_cars > 0 || st.missing_tracks > 0);
   const details = st ? [(!st.car_ok || st.missing_cars > 0) ? t("missing_start_car") : "", st.missing_tracks > 0 ? t("missing_start_tracks", { n: st.missing_tracks }) : ""].filter(Boolean).join(", ") : "";
-  return topBar(t("new_career_strip"), null, false) + `<div class="nc"><div class="nc-scroll"><div class="center" style="max-width:1280px;margin:30px auto 24px">
-    <div class="round">${esc(t("new_career"))}</div><h1>${esc(t("starting_point"))}</h1>
-    <p class="dim">${esc(t("starting_point_desc"))}</p>
+  const field = (key, label, extra) => `<label class="cd-f">${esc(label)}<input value="${esc(draft[key])}" oninput="draft.${key}=this.value" ${extra}></label>`;
+  requestAnimationFrame(fitStart);
+  return topBar(t("new_career"), null, false) + `<div class="cd">
+  <aside><div class="cd-h">${esc(t("create_driver"))}</div>
+    ${field("first", t("forename"), 'id="n-name" maxlength="14"')}
+    ${field("last", t("surname"), 'id="n-last" maxlength="14"')}
+    <label class="cd-f">${esc(t("nationality_lbl"))}<select onchange="draft.nat=this.value">${NATIONS.map((n) => `<option ${n === draft.nat ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+    ${field("num", t("car_number"), 'type="number" min="0" max="999"')}
+    <div class="cd-pic">${avatarHtml(draft.first || t("player_default"), false)}<button class="btn ghost" data-avatar>${esc(t("choose_picture"))}</button></div>
+    <div id="n-err"></div>
+    <button class="btn" id="n-go" ${st && !st.car_ok ? "disabled" : ""}>${esc(t("start_career"))}</button>
+  </aside>
+  <section>
     ${S.template_ok ? "" : `<div class="note">${t("no_race_ini_note", { docs: esc(S.docs) })}</div>`}
     ${startMissing ? `<div class="note">${esc(st.id.startsWith("kart") ? t("kart_mods_hint") : t("missing_start_warn", { details }))}
       <div class="row" style="justify-content:flex-start;margin-top:10px">${st.id.startsWith("kart") ? "" : `<button class="btn" onclick="runAutoAdapt(null)">${esc(t("auto_adapt_btn"))}</button>`}<button class="btn ghost" onclick="openEditor('${esc(st.id)}')">${esc(t("choose_manually_btn"))}</button></div></div>` : ""}
-    <div class="legend"><span><i style="border-color:var(--accent)"></i>${esc(t("legend_start_click"))}</span><span><i style="opacity:.5"></i>${esc(t("legend_open_later"))}</span></div>
-    ${tierGrid(chosen, "new")}
-  </div></div>
-  <div class="nc-bar">
-    <img src="${st ? carImg(st.car, st.skin) : ""}" ${hide}>
-    <div class="who"><div class="round">${esc(t("selected_label"))} ${st ? (startMissing ? `<span class="badge dnf">${esc(t("missing_badge"))}</span>` : `<span class="badge pod">${esc(t("ready_badge"))}</span>`) : ""}</div><div style="font-size:20px;font-weight:600">${esc(st ? st.name : "")}</div><div class="sub">${esc(st ? st.car_name : "")} · ${pl(st ? st.events : 0, "round")}</div></div>
-    <div class="field"><label>${esc(t("driver_name"))}</label><input id="n-name" maxlength="24" placeholder="${esc(t("player_default"))}" value="${esc(keep)}"></div>
-    <div class="field" style="display:flex;align-items:center;gap:10px">${avatarHtml(keep || t("player_default"), false)}<button class="btn ghost" data-avatar>${esc(t("choose_picture"))}</button></div>
-    <div id="n-err" style="flex:1"></div>
-    <button class="btn" id="n-go" ${st && !st.car_ok ? "disabled" : ""}>${esc(t("start_career"))}</button>
-  </div></div>`;
+    <div class="cd-map"><div class="cd-fit">${tierGrid(chosen, "new")}</div></div>
+    <div class="cd-sel"><img src="${st ? carImg(st.car, st.skin) : ""}" ${hide}><b>${st ? esc(st.name) : ""}</b><span class="dim">${st ? esc(st.car_name) : ""}</span>${st ? (startMissing ? `<span class="badge dnf">${esc(t("missing_badge"))}</span>` : `<span class="badge pod">${esc(t("ready_badge"))}</span>`) : ""}</div>
+  </section></div>`;
 }
+// shrink the map so the whole of it shows without scrolling
+function fitStart() {
+  const box = document.querySelector(".cd-map"), inn = box && box.firstElementChild;
+  if (!inn) return;
+  inn.style.transform = "";
+  const k = Math.min(1, box.clientWidth / inn.scrollWidth, box.clientHeight / inn.scrollHeight);
+  inn.style.transform = `scale(${k})`;
+  inn.style.marginLeft = Math.max(0, (box.clientWidth - inn.scrollWidth * k) / 2) + "px";
+}
+window.addEventListener("resize", () => { fitStart(); setTimeout(fitStart, 150); });
 document.addEventListener("click", (e) => {
   const t = e.target.closest && e.target.closest("[data-sid]");
   if (t && !S.career) {
@@ -2956,10 +2993,11 @@ document.addEventListener("click", (e) => {
   }
   if (e.target && e.target.id === "n-go") newCareer();
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target && e.target.id === "n-name") newCareer(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target && (e.target.id === "n-name" || e.target.id === "n-last")) newCareer(); });
 async function newCareer() {
   try {
-    await post("/api/new", { series: chosen, name: $("#n-name").value });
+    await post("/api/new", { series: chosen, name: `${draft.first} ${draft.last}`.trim(), nationality: draft.nat, number: Number(draft.num) || 0 });
+    draft = null;
     tab = "hub";
     await refresh();
   } catch (e) { $("#n-err").innerHTML = `<div class="err">${esc(e.message)}</div>`; }

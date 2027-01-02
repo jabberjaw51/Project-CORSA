@@ -254,17 +254,20 @@ pub fn build_quick_race_ini(template: &Ini, spec: &QuickRaceSpec) -> Ini {
         ini.set("WIND", "DIRECTION_DEG", wd % 360);
     }
 
+    let chosen = Some(crate::play::driver().nationality).filter(|n| !n.is_empty());
     let player_nat = template
         .get("CAR_0", "NATIONALITY")
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .unwrap_or("Brazil")
         .to_string();
+    let player_nat = chosen.clone().unwrap_or(player_nat);
     let player_ncode = template
         .get("CAR_0", "NATION_CODE")
         .map(|s| s.trim())
         .filter(|s| s.len() == 3 && s.chars().all(|ch| ch.is_ascii_alphabetic()))
         .map(|s| s.to_ascii_uppercase())
+        .filter(|_| chosen.is_none())
         .unwrap_or_else(|| crate::catalog::iso_nation_code(&player_nat));
     ini.replace_section(
         "CAR_0",

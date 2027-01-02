@@ -396,6 +396,24 @@ pub fn parse_vdf_paths(text: &str) -> Vec<String> {
 }
 
 /// Installs of Assetto Corsa that can be found automatically (default Steam folder and every Steam library).
+/// What the player chose about their driver when starting the career.
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+pub struct Driver {
+    #[serde(default)]
+    pub nationality: String,
+    #[serde(default)]
+    pub number: u32,
+}
+
+pub fn driver() -> Driver {
+    fs::read_to_string(exe_dir().join("driver.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+pub fn save_driver(d: &Driver) -> Result<()> {
+    fs::write(exe_dir().join("driver.json"), serde_json::to_string_pretty(d)?)?;
+    Ok(())
+}
+
 pub fn detect_ac() -> Vec<PathBuf> {
     // Where Steam says it is (any drive) first, then the usual folders.
     let mut roots = steam_from_registry();

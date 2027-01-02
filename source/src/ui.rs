@@ -880,7 +880,7 @@ fn state(sh: &Arc<Shared>) -> Result<Value> {
     }
     Ok(json!({
         "ac": paths.ac, "docs": paths.docs, "ac_ok": ac_ok, "template_ok": template_ok,
-        "starts": starts, "career": career, "map": map,
+        "starts": starts, "career": career, "map": map, "driver": play::driver(),
         "custom_data_file": play::exe_dir().join("career_data.json").exists(),
         "ai_global": custom::load().ai_adjust,
         "lang": cfg.lang,
@@ -1056,11 +1056,11 @@ fn career_json(
     let mut groups: Vec<String> = save.season.roster.iter().map(|e| e.group.clone()).collect::<BTreeSet<_>>().into_iter().collect();
     groups.sort_by_key(|g| if *g == save.group { 0 } else { 1 });
     // The player's own flag is whatever their game is set to.
-    let player_country = std::fs::read_to_string(paths.docs.join("cfg/race.ini"))
+    let player_country = Some(play::driver().nationality).filter(|n| !n.is_empty()).or_else(|| std::fs::read_to_string(paths.docs.join("cfg/race.ini"))
         .ok()
         .and_then(|t| crate::ini::Ini::parse(&t).get("CAR_0", "NATIONALITY").map(|s| s.trim().to_string()))
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Brazil".into());
+        ).unwrap_or_else(|| "Brazil".into());
     // One cell per round for the season grid.
     let round_cells = |name: &str, me: bool| -> Vec<Value> {
         (0..series.calendar.len())
@@ -1159,6 +1159,11 @@ fn api_new(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     let name = body["name"].as_str().map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or("Player");
     if name.chars().count() > 24 || name.chars().any(|c| c.is_control() || c == '[' || c == ']' || c == '=') {
         bail!("pick a shorter name without brackets or '='");
+    }
+    // only the new-career form sends these; other restarts keep what was chosen
+    if body.get("number").is_some() {
+        let nationality = body["nationality"].as_str().unwrap_or("").chars().filter(|c| c.is_alphabetic() || *c == ' ').take(30).collect();
+        play::save_driver(&play::Driver { nationality, number: body["number"].as_u64().unwrap_or(0).min(999) as u32 })?;
     }
     if paths.save.exists() && !body["force"].as_bool().unwrap_or(false) {
         bail!("a career already exists");
