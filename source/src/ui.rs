@@ -30,6 +30,8 @@ struct PlayStatus {
 
 struct Cache {
     ac: PathBuf,
+    cars_fp: u64,
+    tracks_fp: u64,
     tracks: Arc<Vec<TrackInfo>>,
     cars: Arc<Vec<CarInfo>>,
 }
@@ -294,8 +296,9 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/update/open-page") => api_update_open_page(sh),
         ("POST", "/api/open-url") => api_open_url(&body),
         ("POST", "/api/quit") => Ok(json!({"ok": true})),
-        ("GET", "/api/catalog/tracks") => api_catalog_tracks(sh),
-        ("GET", "/api/catalog/cars") => api_catalog_cars(sh),
+        ("GET", "/api/catalog/tracks") => api_catalog_tracks(sh, &req.query),
+        ("GET", "/api/catalog/cars") => api_catalog_cars(sh, &req.query),
+        ("GET", "/api/catalog/sync") => api_catalog_sync(sh),
         ("GET", "/api/editor") => editor(sh),
         ("POST", "/api/custom/calendar") => api_custom_calendar(sh, &body),
         ("POST", "/api/custom/cars") => api_custom_cars(sh, &body),
@@ -354,6 +357,7 @@ fn route(req: &Req, sh: &Arc<Shared>) -> Resp {
         ("POST", "/api/pick-folder") => api_pick_folder(&body),
         ("POST", "/api/pick-avatar") => api_pick_avatar(),
         ("GET", "/img/brand-badge") => return brand_badge(sh, &req.query),
+        ("GET", "/img/track-skin") => return track_skin_preview(sh, &req.query),
         ("GET", p) if p.starts_with("/img/flag/") => return flag(sh, p),
         ("GET", p) if p.starts_with("/img/badge/") => return badge(sh, p),
         ("GET", p) if p.starts_with("/img/") => return image(sh, p),
@@ -1491,28 +1495,170 @@ mod tests {
 
 // ------------------------------------------------------------------ content catalog, editor, settings helpers
 
-fn cached(sh: &Arc<Shared>) -> (Arc<Vec<TrackInfo>>, Arc<Vec<CarInfo>>) {
-    let ac = sh.paths.lock().unwrap().ac.clone();
-    let mut guard = sh.cache.lock().unwrap();
-    if let Some(c) = guard.as_ref() {
-        if c.ac == ac {
-            return (c.tracks.clone(), c.cars.clone());
+fn fnv_mix_bytes(h: &mut u64, bytes: &[u8]) {
+    for &b in bytes {
+        *h ^= b as u64;
+        *h = h.wrapping_mul(0x100000001b3);
+    }
+    *h ^= 0xff;
+    *h = h.wrapping_mul(0x100000001b3);
+}
+
+fn fnv_mix_meta(h: &mut u64, path: &Path) {
+    if let Ok(m) = std::fs::metadata(path) {
+        let len = m.len();
+        let secs = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs(), d.subsec_nanos()))
+            .unwrap_or((0, 0));
+        fnv_mix_bytes(h, &len.to_le_bytes());
+        fnv_mix_bytes(h, &secs.0.to_le_bytes());
+        fnv_mix_bytes(h, &secs.1.to_le_bytes());
+    }
+}
+
+/// Fast metadata-only fingerprint of `content/cars` (catches added/removed cars,
+/// renamed cars / brand edits in `ui_car.json`, and new/removed skins).
+fn fingerprint_cars(ac: &Path) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let cars_dir = ac.join("content/cars");
+    let Ok(rd) = std::fs::read_dir(&cars_dir) else { return h };
+    let mut names: Vec<String> = rd
+        .flatten()
+        .filter_map(|e| {
+            let ft = e.file_type().ok()?;
+            if ft.is_dir() || ft.is_symlink() {
+                Some(e.file_name().to_string_lossy().into_owned())
+            } else {
+                None
+            }
+        })
+        .collect();
+    names.sort_unstable();
+    for name in &names {
+        fnv_mix_bytes(&mut h, name.as_bytes());
+        let dir = cars_dir.join(name);
+        fnv_mix_meta(&mut h, &dir.join("ui/ui_car.json"));
+        fnv_mix_meta(&mut h, &dir.join("skins"));
+    }
+    h
+}
+
+/// Fast metadata-only fingerprint of `content/tracks` (catches added/removed tracks,
+/// `ui_track.json` edits, and CM track skin additions or activations).
+fn fingerprint_tracks(ac: &Path) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let tracks_dir = ac.join("content/tracks");
+    let Ok(rd) = std::fs::read_dir(&tracks_dir) else { return h };
+    let mut names: Vec<String> = rd
+        .flatten()
+        .filter_map(|e| {
+            let ft = e.file_type().ok()?;
+            if ft.is_dir() || ft.is_symlink() {
+                Some(e.file_name().to_string_lossy().into_owned())
+            } else {
+                None
+            }
+        })
+        .collect();
+    names.sort_unstable();
+    for name in &names {
+        fnv_mix_bytes(&mut h, name.as_bytes());
+        let dir = tracks_dir.join(name);
+        fnv_mix_meta(&mut h, &dir.join("ui/ui_track.json"));
+        fnv_mix_meta(&mut h, &dir.join("skins/cm_skins"));
+        fnv_mix_meta(&mut h, &dir.join("skins/default/cm_skins_active.json"));
+    }
+    h
+}
+
+/// Fast metadata-only fingerprint of Content Manager race grid playlists, pinned tabs, and ratings.
+fn fingerprint_cm_grids() -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    if let Some(dir) = catalog::cm_race_grids_dir() {
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            let mut names: Vec<String> = rd
+                .flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    if p.is_file() {
+                        Some(e.file_name().to_string_lossy().into_owned())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            names.sort_unstable();
+            for name in &names {
+                fnv_mix_bytes(&mut h, name.as_bytes());
+                fnv_mix_meta(&mut h, &dir.join(name));
+            }
         }
     }
-    let tracks = Arc::new(catalog::scan_tracks(&ac));
-    let cars = Arc::new(catalog::scan_cars(&ac));
-    *guard = Some(Cache { ac, tracks: tracks.clone(), cars: cars.clone() });
+    if let Some(p) = catalog::cm_values_path() {
+        fnv_mix_meta(&mut h, &p);
+    }
+    if let Some(p) = catalog::cm_ratings_path() {
+        fnv_mix_meta(&mut h, &p);
+    }
+    h
+}
+
+fn cached_with_refresh(sh: &Arc<Shared>, refresh_tracks: bool, refresh_cars: bool) -> (Arc<Vec<TrackInfo>>, Arc<Vec<CarInfo>>) {
+    let ac = sh.paths.lock().unwrap().ac.clone();
+    {
+        let guard = sh.cache.lock().unwrap();
+        if let Some(c) = guard.as_ref() {
+            if c.ac == ac && !refresh_tracks && !refresh_cars {
+                return (c.tracks.clone(), c.cars.clone());
+            }
+        }
+    }
+    let existing = {
+        let guard = sh.cache.lock().unwrap();
+        guard.as_ref().filter(|c| c.ac == ac).map(|c| (c.tracks.clone(), c.cars.clone(), c.tracks_fp, c.cars_fp))
+    };
+    let (tracks, tracks_fp) = match (&existing, refresh_tracks) {
+        (Some((t, _, fp, _)), false) => (t.clone(), *fp),
+        _ => (Arc::new(catalog::scan_tracks(&ac)), fingerprint_tracks(&ac)),
+    };
+    let (cars, cars_fp) = match (&existing, refresh_cars) {
+        (Some((_, c, _, fp)), false) => (c.clone(), *fp),
+        _ => (Arc::new(catalog::scan_cars(&ac)), fingerprint_cars(&ac)),
+    };
+    let mut guard = sh.cache.lock().unwrap();
+    *guard = Some(Cache { ac, cars_fp, tracks_fp, tracks: tracks.clone(), cars: cars.clone() });
     (tracks, cars)
 }
 
-fn api_catalog_tracks(sh: &Arc<Shared>) -> Result<Value> {
-    let (tracks, _) = cached(sh);
+fn cached(sh: &Arc<Shared>) -> (Arc<Vec<TrackInfo>>, Arc<Vec<CarInfo>>) {
+    cached_with_refresh(sh, false, false)
+}
+
+fn api_catalog_tracks(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Result<Value> {
+    let refresh = query.get("refresh").map(|v| v == "1" || v == "true").unwrap_or(false);
+    let (tracks, _) = cached_with_refresh(sh, refresh, false);
     Ok(json!({ "tracks": *tracks }))
 }
 
-fn api_catalog_cars(sh: &Arc<Shared>) -> Result<Value> {
-    let (_, cars) = cached(sh);
+fn api_catalog_cars(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Result<Value> {
+    let refresh = query.get("refresh").map(|v| v == "1" || v == "true").unwrap_or(false);
+    let (_, cars) = cached_with_refresh(sh, false, refresh);
     Ok(json!({ "cars": *cars }))
+}
+
+fn api_catalog_sync(sh: &Arc<Shared>) -> Result<Value> {
+    let ac = sh.paths.lock().unwrap().ac.clone();
+    let cars_fp = fingerprint_cars(&ac);
+    let tracks_fp = fingerprint_tracks(&ac);
+    let grids_fp = fingerprint_cm_grids();
+    Ok(json!({
+        "cars_fp": format!("{cars_fp:016x}"),
+        "tracks_fp": format!("{tracks_fp:016x}"),
+        "grids_fp": format!("{grids_fp:016x}"),
+    }))
 }
 
 /// Cars of a class: explicit list, or every installed non-variant car carrying all the tags.
@@ -2894,8 +3040,55 @@ fn is_track_skin_meta_file(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
     matches!(
         low.as_str(),
-        "ui_track_skin.json" | "preview.png" | "preview.jpg" | "preview.jpeg" | "cm_skins_active.json"
+        "ui_track_skin.json"
+            | "ui_skin.json"
+            | "ext_config.ini"
+            | "preview.png"
+            | "preview.jpg"
+            | "preview.jpeg"
+            | "cm_skins_active.json"
     )
+}
+
+fn find_track_skin_preview(skin_dir: &Path) -> Option<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(skin_dir) else { return None };
+    let mut best: Option<(u8, PathBuf)> = None;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let low = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        let prio = match low.as_str() {
+            "preview.png" => 1,
+            "preview.jpg" => 2,
+            "preview.jpeg" => 3,
+            _ => continue,
+        };
+        if best.as_ref().map(|(b, _)| prio < *b).unwrap_or(true) {
+            best = Some((prio, p));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+fn track_skin_preview(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Resp {
+    let track = query.get("track").map(|s| s.trim()).unwrap_or("");
+    let skin = query.get("skin").map(|s| s.trim()).unwrap_or("");
+    if !safe_segment(track) || !safe_segment(skin) {
+        return Resp::err(404, "bad path");
+    }
+    let ac = sh.paths.lock().unwrap().ac.clone();
+    let dir = ac.join("content/tracks").join(track).join("skins/cm_skins").join(skin);
+    let Some(p) = find_track_skin_preview(&dir) else {
+        return Resp::err(404, "no preview");
+    };
+    let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("png");
+    let ctype = brand_icon_ctype(ext);
+    match std::fs::read(&p) {
+        Ok(bytes) => Resp { status: 200, ctype, body: bytes },
+        Err(_) => Resp::err(404, "no preview"),
+    }
 }
 
 fn read_active_track_skins(default_dir: &Path) -> Vec<String> {
@@ -2947,15 +3140,34 @@ fn copy_skin_files_to_default(src_skin_dir: &Path, default_dir: &Path, rel: &Pat
     Ok(())
 }
 
-fn apply_track_skin_on_disk(ac: &Path, track_id: &str, skin_id: &str) -> Result<String> {
-    if !safe_segment(track_id) || (!skin_id.is_empty() && !safe_segment(skin_id)) {
-        bail!("invalid track or skin id");
+/// Applies zero, one, or multiple CM track skins in order, syncing `skins/default/cm_skins_active.json`
+/// identically to Content Manager while preserving any track-native files in `skins/default/`.
+/// `ext_config.ini` is intentionally not copied to `skins/default/` because CSP reads
+/// `skins/cm_skins/<skin>/ext_config.ini` for every active entry in `cm_skins_active.json`.
+fn apply_track_skins_on_disk(ac: &Path, track_id: &str, skin_ids: &[String]) -> Result<Vec<String>> {
+    if !safe_segment(track_id) {
+        bail!("invalid track id");
     }
     let skins_root = ac.join("content").join("tracks").join(track_id).join("skins");
     let cm_skins_dir = skins_root.join("cm_skins");
     let default_dir = skins_root.join("default");
-    if !skin_id.is_empty() && !cm_skins_dir.join(skin_id).is_dir() {
-        bail!("track skin not found: {skin_id}");
+
+    // Deduplicate and validate requested skins (preserving selection order).
+    let mut clean: Vec<String> = Vec::new();
+    for raw in skin_ids {
+        let s = raw.trim();
+        if s.is_empty() {
+            continue;
+        }
+        if !safe_segment(s) {
+            bail!("invalid skin id: {s}");
+        }
+        if !cm_skins_dir.join(s).is_dir() {
+            bail!("track skin not found: {s}");
+        }
+        if !clean.iter().any(|x| x.eq_ignore_ascii_case(s)) {
+            clean.push(s.to_string());
+        }
     }
 
     // Remove only files previously deployed by cm_skins so any track-native files in skins/default stay intact.
@@ -2970,18 +3182,19 @@ fn apply_track_skin_on_disk(ac: &Path, track_id: &str, skin_id: &str) -> Result<
     }
 
     let active_json = default_dir.join("cm_skins_active.json");
-    if skin_id.is_empty() {
+    if clean.is_empty() {
         if default_dir.is_dir() {
             std::fs::write(&active_json, "[]")?;
         }
-        return Ok(String::new());
+        return Ok(Vec::new());
     }
 
     std::fs::create_dir_all(&default_dir)?;
-    copy_skin_files_to_default(&cm_skins_dir.join(skin_id), &default_dir, Path::new(""))?;
-    let active_list = vec![skin_id.to_string()];
-    std::fs::write(&active_json, serde_json::to_string_pretty(&active_list)?)?;
-    Ok(skin_id.to_string())
+    for sid in &clean {
+        copy_skin_files_to_default(&cm_skins_dir.join(sid), &default_dir, Path::new(""))?;
+    }
+    std::fs::write(&active_json, serde_json::to_string_pretty(&clean)?)?;
+    Ok(clean)
 }
 
 fn api_track_skins(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Result<Value> {
@@ -2994,7 +3207,7 @@ fn api_track_skins(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Result
     let cm_skins_dir = skins_root.join("cm_skins");
     let default_dir = skins_root.join("default");
 
-    let mut skins: Vec<(String, String)> = Vec::new();
+    let mut skins: Vec<(String, String, bool)> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&cm_skins_dir) {
         for entry in rd.flatten() {
             let p = entry.path();
@@ -3014,29 +3227,41 @@ fn api_track_skins(sh: &Arc<Shared>, query: &BTreeMap<String, String>) -> Result
                     }
                 }
             }
-            skins.push((sid, label));
+            let has_preview = find_track_skin_preview(&p).is_some();
+            skins.push((sid, label, has_preview));
         }
     }
     skins.sort_by(|a, b| catalog::cm_cmp(&a.1, &b.1));
-    let active = read_active_track_skins(&default_dir)
-        .into_iter()
-        .find(|a| skins.iter().any(|(sid, _)| sid.eq_ignore_ascii_case(a)))
-        .unwrap_or_default();
-    let active_canonical = skins
-        .iter()
-        .find(|(sid, _)| sid.eq_ignore_ascii_case(&active))
-        .map(|(sid, _)| sid.clone())
-        .unwrap_or_default();
+    let mut active_list: Vec<String> = Vec::new();
+    for raw in read_active_track_skins(&default_dir) {
+        if let Some((canon, _, _)) = skins.iter().find(|(sid, _, _)| sid.eq_ignore_ascii_case(&raw)) {
+            if !active_list.iter().any(|x| x == canon) {
+                active_list.push(canon.clone());
+            }
+        }
+    }
 
-    let items: Vec<Value> = skins.into_iter().map(|(sid, name)| json!({ "id": sid, "name": name })).collect();
-    Ok(json!({ "skins": items, "active": active_canonical }))
+    let items: Vec<Value> = skins
+        .into_iter()
+        .map(|(sid, name, has_preview)| json!({ "id": sid, "name": name, "has_preview": has_preview }))
+        .collect();
+    Ok(json!({ "skins": items, "active": active_list }))
 }
 
 fn api_track_skin_apply(sh: &Arc<Shared>, body: &Value) -> Result<Value> {
     let id = body["id"].as_str().unwrap_or("").trim();
-    let skin = body["skin"].as_str().unwrap_or("").trim();
+    let req_skins: Vec<String> = if let Some(arr) = body.get("skins").and_then(|v| v.as_array()) {
+        arr.iter()
+            .filter_map(|x| x.as_str().map(|s| s.trim().to_string()))
+            .filter(|s| !s.is_empty())
+            .collect()
+    } else if let Some(one) = body.get("skin").and_then(|v| v.as_str()).map(str::trim) {
+        if one.is_empty() { Vec::new() } else { vec![one.to_string()] }
+    } else {
+        Vec::new()
+    };
     let ac = sh.paths.lock().unwrap().ac.clone();
-    let active = apply_track_skin_on_disk(&ac, id, skin)?;
+    let active = apply_track_skins_on_disk(&ac, id, &req_skins)?;
     Ok(json!({ "ok": true, "active": active }))
 }
 
@@ -3813,25 +4038,84 @@ mod track_skin_tests {
         std::fs::create_dir_all(skins.join("cm_skins/skin_b")).unwrap();
         std::fs::write(skins.join("default/native_track.dds"), b"KEEP").unwrap();
         std::fs::write(skins.join("cm_skins/skin_a/billboard.dds"), b"SKIN_A").unwrap();
+        std::fs::write(skins.join("cm_skins/skin_a/ext_config.ini"), b"[A]").unwrap();
         std::fs::write(skins.join("cm_skins/skin_a/ui_track_skin.json"), r#"{"name":"Skin A"}"#).unwrap();
         std::fs::write(skins.join("cm_skins/skin_b/curbs.dds"), b"SKIN_B").unwrap();
+        std::fs::write(skins.join("cm_skins/skin_b/ext_config.ini"), b"[B]").unwrap();
+        std::fs::write(skins.join("cm_skins/skin_b/preview.PNG"), b"PNG").unwrap();
 
-        // Activate skin_a
-        assert_eq!(apply_track_skin_on_disk(&tmp, "demo_track", "skin_a").unwrap(), "skin_a");
+        assert!(find_track_skin_preview(&skins.join("cm_skins/skin_b")).is_some());
+        assert!(find_track_skin_preview(&skins.join("cm_skins/skin_a")).is_none());
+
+        // Activate skin_a alone
+        assert_eq!(
+            apply_track_skins_on_disk(&tmp, "demo_track", &["skin_a".into()]).unwrap(),
+            vec!["skin_a".to_string()]
+        );
         assert_eq!(std::fs::read(skins.join("default/billboard.dds")).unwrap(), b"SKIN_A");
         assert!(!skins.join("default/ui_track_skin.json").exists());
+        assert!(!skins.join("default/ext_config.ini").exists(), "CSP reads ext_config.ini per active cm_skin");
         assert_eq!(std::fs::read(skins.join("default/native_track.dds")).unwrap(), b"KEEP");
 
-        // Switch to skin_b -> skin_a file removed, skin_b copied, native file kept
-        assert_eq!(apply_track_skin_on_disk(&tmp, "demo_track", "skin_b").unwrap(), "skin_b");
+        // Stack skin_a + skin_b simultaneously (like CM multi-select!)
+        assert_eq!(
+            apply_track_skins_on_disk(&tmp, "demo_track", &["skin_a".into(), "skin_b".into()]).unwrap(),
+            vec!["skin_a".to_string(), "skin_b".to_string()]
+        );
+        assert_eq!(std::fs::read(skins.join("default/billboard.dds")).unwrap(), b"SKIN_A");
+        assert_eq!(std::fs::read(skins.join("default/curbs.dds")).unwrap(), b"SKIN_B");
+        assert_eq!(read_active_track_skins(&skins.join("default")), vec!["skin_a", "skin_b"]);
+        assert_eq!(std::fs::read(skins.join("default/native_track.dds")).unwrap(), b"KEEP");
+
+        // Uncheck skin_a while keeping skin_b -> skin_a removed, skin_b stays, native file kept
+        assert_eq!(
+            apply_track_skins_on_disk(&tmp, "demo_track", &["skin_b".into()]).unwrap(),
+            vec!["skin_b".to_string()]
+        );
         assert!(!skins.join("default/billboard.dds").exists());
         assert_eq!(std::fs::read(skins.join("default/curbs.dds")).unwrap(), b"SKIN_B");
         assert_eq!(std::fs::read(skins.join("default/native_track.dds")).unwrap(), b"KEEP");
 
         // Revert to default -> skin_b removed, native file still intact
-        assert_eq!(apply_track_skin_on_disk(&tmp, "demo_track", "").unwrap(), "");
+        assert!(apply_track_skins_on_disk(&tmp, "demo_track", &[]).unwrap().is_empty());
         assert!(!skins.join("default/curbs.dds").exists());
         assert_eq!(std::fs::read(skins.join("default/native_track.dds")).unwrap(), b"KEEP");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn catalog_fingerprints_detect_new_and_edited_cars_and_tracks() {
+        let tmp = std::env::temp_dir().join(format!("corsa_fp_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("content/cars/car_a/ui")).unwrap();
+        std::fs::write(tmp.join("content/cars/car_a/ui/ui_car.json"), r#"{"name":"Car A"}"#).unwrap();
+        std::fs::create_dir_all(tmp.join("content/tracks/trk_a/ui")).unwrap();
+        std::fs::write(tmp.join("content/tracks/trk_a/ui/ui_track.json"), r#"{"name":"Track A"}"#).unwrap();
+
+        let fp_c1 = fingerprint_cars(&tmp);
+        let fp_t1 = fingerprint_tracks(&tmp);
+        assert_eq!(fp_c1, fingerprint_cars(&tmp));
+
+        // Edit car name/brand (size changes immediately)
+        std::fs::write(
+            tmp.join("content/cars/car_a/ui/ui_car.json"),
+            r#"{"name":"Car A Renamed","brand":"Porsche"}"#,
+        )
+        .unwrap();
+        let fp_c2 = fingerprint_cars(&tmp);
+        assert_ne!(fp_c1, fp_c2, "editing ui_car.json must change cars fingerprint");
+
+        // Add a new car folder
+        std::fs::create_dir_all(tmp.join("content/cars/car_b/ui")).unwrap();
+        let fp_c3 = fingerprint_cars(&tmp);
+        assert_ne!(fp_c2, fp_c3, "adding a new car must change cars fingerprint");
+
+        // Update active track skins JSON
+        std::fs::create_dir_all(tmp.join("content/tracks/trk_a/skins/default")).unwrap();
+        std::fs::write(tmp.join("content/tracks/trk_a/skins/default/cm_skins_active.json"), r#"["Skin1"]"#).unwrap();
+        let fp_t2 = fingerprint_tracks(&tmp);
+        assert_ne!(fp_t1, fp_t2, "changing cm_skins_active.json must change tracks fingerprint");
+
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
