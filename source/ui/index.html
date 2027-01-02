@@ -2694,6 +2694,20 @@ function saveGarageScroll() {
   }
 }
 
+// Home: shrink everything together until it fits the window without scrolling
+function fitHome() {
+  const m = document.querySelector("#app > main");
+  if (!m || !m.querySelector(".hero")) return;
+  const parts = [...m.children], set = (k) => parts.forEach((el) => { el.style.zoom = k; });
+  set("");
+  let k = 1;
+  // a second and third pass, because narrower content can wrap differently
+  for (let i = 0; i < 3 && m.scrollHeight > m.clientHeight + 1; i++) {
+    k = Math.max(0.6, k * (m.clientHeight - 4) / m.scrollHeight);
+    set(k);
+  }
+}
+window.addEventListener("resize", () => { fitHome(); setTimeout(fitHome, 150); });
 function render() {
   if (typeof G !== "undefined") saveGarageScroll();
   if (typeof navRecord === "function") navRecord();
@@ -2716,6 +2730,7 @@ function render() {
   } else {
     const name = tab === "offers" ? t("season_offers") : sectionTitle(tab);
     app.innerHTML = topBar(name, c, true) + `<main>${screen(c)}</main>`;
+  requestAnimationFrame(fitHome);
   }
   bindBar();
   wire(c);
