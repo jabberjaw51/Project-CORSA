@@ -972,6 +972,25 @@ a,code{color:#ffd23c}
 .qr-more-btn.on{color:#ffd23c;border-bottom-color:#ffd23c;background:rgba(255,210,60,.1)}
 .qr-more-pop{position:fixed;z-index:9998;width:248px;max-height:420px;overflow-y:auto;background:rgba(16,17,21,.98);border:1px solid #d49b24;box-shadow:0 16px 40px rgba(0,0,0,.85);padding:6px 0;backdrop-filter:blur(8px)}
 .qr-more-pop.hidden{display:none}
+.qr-tskin-btn{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:6px;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.22);color:#fff;padding:5px 8px;font-size:12px;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden}
+.qr-tskin-btn:hover:not(:disabled),.qr-tskin-btn.open{border-color:#ffd23c}
+.qr-tskin-btn:disabled{opacity:.52;cursor:default}
+.qr-tskin-btn .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.qr-tskin-btn .cnt{flex:none;background:rgba(255,210,60,.18);border:1px solid rgba(255,210,60,.5);color:#ffd23c;font-size:10px;font-weight:700;padding:0 5px;line-height:15px}
+.qr-tskin-btn .arr{flex:none;opacity:.7;font-size:10px}
+.qr-tskin-pop{position:fixed;z-index:9998;min-width:290px;max-width:400px;max-height:360px;display:flex;flex-direction:column;background:rgba(14,16,21,.98);border:1px solid rgba(255,210,60,.48);box-shadow:0 18px 44px rgba(0,0,0,.84);backdrop-filter:blur(8px)}
+.qr-tskin-pop.hidden{display:none}
+.qr-tskin-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.12);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#cfd4dc}
+.qr-tskin-clr{background:transparent;border:1px solid rgba(255,255,255,.26);color:#ffd23c;font-size:10.5px;font-weight:700;letter-spacing:.06em;padding:2px 8px;cursor:pointer;text-transform:uppercase}
+.qr-tskin-clr:hover{background:rgba(255,210,60,.16);border-color:#ffd23c}
+.qr-tskin-list{flex:1;min-height:0;overflow-y:auto;padding:4px 0}
+.qr-tskin-row{display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;background:none;border:0;color:#e6eaf2;font-size:12.5px;text-align:left;cursor:pointer}
+.qr-tskin-row:hover{background:rgba(255,255,255,.07)}
+.qr-tskin-row.on{background:rgba(255,210,60,.1)}
+.qr-tskin-row input[type="checkbox"]{flex:none;width:14px;height:14px;accent-color:#ffd23c;pointer-events:none;margin:0}
+.qr-tskin-thumb{flex:none;width:30px;height:20px;border:1px solid rgba(255,255,255,.18);background:#090b0f;object-fit:cover;display:block}
+.qr-tskin-thumb.ph{display:flex;align-items:center;justify-content:center;font-size:9px;color:rgba(255,255,255,.35);letter-spacing:.04em}
+.qr-tskin-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qr-more-grp{padding:8px 14px 4px;font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--dim)}
 .qr-more-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;background:none;border:0;color:#eef2f7;padding:8px 14px;text-align:left;font-size:14px;cursor:pointer}
 .qr-more-item:hover{background:rgba(255,210,60,.16);color:#ffd23c}
@@ -1099,6 +1118,7 @@ table.sg th .sg-flag { height: 22px; margin-top: 5px; }
 <div id="browser" class="overlay hidden" style="z-index:20"></div>
 <div id="ctx-menu" class="ctx-menu hidden"></div>
 <div id="qr-more-pop" class="qr-more-pop hidden"></div>
+<div id="qr-tskin-pop" class="qr-tskin-pop hidden"></div>
 <div id="img-lightbox" class="img-lightbox hidden"></div>
 <script>
 const T = "__TOKEN__";
@@ -1573,7 +1593,9 @@ const I18N = {
     qr_lay_next_tip: "Next layout",
     qr_track_skin_default: "Track skin: Default",
     qr_track_skin_none: "Track skin: Default (none)",
-    qr_track_skin_tip: "Select active track skin (Content Manager / CSP)",
+    qr_track_skin_tip: "Select active track skins (multi-select, synced with Content Manager / CSP)",
+    qr_track_skin_clear: "Clear (Default)",
+    qr_track_skin_active_n: "{n} active",
     qr_cm_file_default: "Default (none)",
     qr_cm_cars_lbl: "Cars",
     qr_change_short: "Change",
@@ -2287,7 +2309,9 @@ const I18N = {
     qr_lay_next_tip: "Próximo traçado",
     qr_track_skin_default: "Skin da pista: Padrão",
     qr_track_skin_none: "Skin da pista: Padrão (nenhuma)",
-    qr_track_skin_tip: "Escolher skin da pista ativa (Content Manager / CSP)",
+    qr_track_skin_tip: "Escolher skins da pista ativas (seleção múltipla, sincronizada com Content Manager / CSP)",
+    qr_track_skin_clear: "Limpar (Padrão)",
+    qr_track_skin_active_n: "{n} ativa(s)",
     qr_cm_file_default: "Padrão (nenhum)",
     qr_cm_cars_lbl: "Carros",
     qr_change_short: "Trocar",
@@ -3909,8 +3933,14 @@ async function quitApp() {
 
 /* ---------------------------------------------------------------- catalogs + big browser overlay */
 const cat = { tracks: null, cars: null, cmPinned: null };
-async function loadTracks() { if (!cat.tracks) cat.tracks = (await api("/api/catalog/tracks")).tracks; return cat.tracks; }
-async function loadCars() { if (!cat.cars) cat.cars = (await api("/api/catalog/cars")).cars; return cat.cars; }
+async function loadTracks(force) {
+  if (force || !cat.tracks) cat.tracks = (await api(force ? "/api/catalog/tracks?refresh=1" : "/api/catalog/tracks")).tracks;
+  return cat.tracks;
+}
+async function loadCars(force) {
+  if (force || !cat.cars) cat.cars = (await api(force ? "/api/catalog/cars?refresh=1" : "/api/catalog/cars")).cars;
+  return cat.cars;
+}
 async function loadCmPinnedCars(force) {
   if (!force && cat.cmPinned !== null) return cat.cmPinned;
   try {
@@ -3922,6 +3952,80 @@ async function loadCmPinnedCars(force) {
   return cat.cmPinned;
 }
 function resetCatalogs() { cat.tracks = null; cat.cars = null; cat.cmPinned = null; }
+
+/* Live background sync with Content Manager / filesystem changes (new cars, renamed cars/brands,
+   new tracks, toggled track skins, new or edited CM race grid playlists) without restarting. */
+const SYNC_FP = { cars_fp: null, tracks_fp: null, grids_fp: null };
+let syncInFlight = false;
+let lastSyncAt = 0;
+
+async function checkCatalogSync(force) {
+  if (syncInFlight || !S) return;
+  const now = Date.now();
+  if (!force && now - lastSyncAt < 2200) return;
+  syncInFlight = true;
+  lastSyncAt = now;
+  try {
+    const r = await api("/api/catalog/sync");
+    if (!r) return;
+    if (SYNC_FP.cars_fp === null) {
+      SYNC_FP.cars_fp = r.cars_fp;
+      SYNC_FP.tracks_fp = r.tracks_fp;
+      SYNC_FP.grids_fp = r.grids_fp;
+      return;
+    }
+    const carsChanged = r.cars_fp && r.cars_fp !== SYNC_FP.cars_fp;
+    const tracksChanged = r.tracks_fp && r.tracks_fp !== SYNC_FP.tracks_fp;
+    const gridsChanged = r.grids_fp && r.grids_fp !== SYNC_FP.grids_fp;
+    SYNC_FP.cars_fp = r.cars_fp;
+    SYNC_FP.tracks_fp = r.tracks_fp;
+    SYNC_FP.grids_fp = r.grids_fp;
+    if (!carsChanged && !tracksChanged && !gridsChanged) return;
+
+    const tasks = [];
+    if (carsChanged && cat.cars) {
+      tasks.push(loadCars(true).then(() => {
+        for (const k of Object.keys(G.skinsCache)) delete G.skinsCache[k];
+        brandBadgeVer++;
+      }));
+    }
+    if (tracksChanged) {
+      for (const k of Object.keys(QR_TRACK_SKINS)) delete QR_TRACK_SKINS[k];
+      if (cat.tracks) tasks.push(loadTracks(true));
+      if (QR.trackId) tasks.push(ensureTrackSkins(QR.trackId, true));
+    }
+    if ((gridsChanged || carsChanged) && QR.cmGrids) {
+      tasks.push(loadCmGrids(true).then(() => {
+        if (QR.aiMode === "cm_preset" && !QR.workingDirty) {
+          syncQrWorkingEntries(true);
+        }
+      }));
+    }
+    if ((gridsChanged || carsChanged) && cat.cmPinned !== null) {
+      tasks.push(loadCmPinnedCars(true));
+    }
+    await Promise.all(tasks);
+
+    // Avoid interrupting an active modal form (e.g. Car Content editor / Grid Editor / Settings)
+    const ovOpen = $("#overlay") && !$("#overlay").classList.contains("hidden");
+    const brOpen = $("#browser") && !$("#browser").classList.contains("hidden");
+    if (brOpen && tb && tracksChanged && cat.tracks) {
+      tb.tracks = cat.tracks;
+      renderTrackBrowser();
+    } else if (!ovOpen && !brOpen && (tab === "garage" || tab === "quick" || tab === "hub")) {
+      render();
+    }
+  } catch (_) {
+  } finally {
+    syncInFlight = false;
+  }
+}
+
+window.addEventListener("focus", () => { checkCatalogSync(false); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkCatalogSync(false); });
+setInterval(() => {
+  if (!document.hidden && S && (tab === "garage" || tab === "quick")) checkCatalogSync(false);
+}, 15000);
 let bwKind = null;
 function openBrowser(html) { const b = $("#browser"); b.innerHTML = `<div class="bw">${html}</div>`; b.classList.remove("hidden"); }
 function closeBrowser() { const b = $("#browser"); b.classList.add("hidden"); b.innerHTML = ""; bwKind = null; }
@@ -5064,6 +5168,7 @@ async function openGarage(optsCfg) {
   render();
   try {
     await Promise.all([loadCars(), loadCmPinnedCars(false)]);
+    checkCatalogSync(false);
     if (optsCfg && optsCfg.carId) {
       const found = cat.cars.find((c) => c.id === G.carId);
       if (found) {
@@ -7270,11 +7375,23 @@ function closeQrMorePop() {
   const p = $("#qr-more-pop");
   if (p) { p.classList.add("hidden"); p.innerHTML = ""; }
 }
+function closeTrackSkinsPop() {
+  const p = $("#qr-tskin-pop");
+  if (p) { p.classList.add("hidden"); p.innerHTML = ""; p.dataset.trackId = ""; }
+  const b = $("#qr-track-skin-btn");
+  if (b) b.classList.remove("open");
+}
 document.addEventListener("click", (e) => {
   const p = $("#qr-more-pop");
-  if (!p || p.classList.contains("hidden")) return;
-  if (!e.target.closest || (!e.target.closest("#qr-more-pop") && !e.target.closest("#qr-more-btn"))) closeQrMorePop();
+  if (p && !p.classList.contains("hidden")) {
+    if (!e.target.closest || (!e.target.closest("#qr-more-pop") && !e.target.closest("#qr-more-btn"))) closeQrMorePop();
+  }
+  const tp = $("#qr-tskin-pop");
+  if (tp && !tp.classList.contains("hidden")) {
+    if (!e.target.closest || (!e.target.closest("#qr-tskin-pop") && !e.target.closest("#qr-track-skin-btn"))) closeTrackSkinsPop();
+  }
 });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeQrMorePop(); closeTrackSkinsPop(); } });
 
 function openCarContextMenu(x, y, carId, skinId) {
   const m = $("#ctx-menu");
@@ -9887,25 +10004,146 @@ async function loadAssists() {
   }
 }
 
-async function loadCmGrids() {
-  if (!QR.cmGrids) {
+async function loadCmGrids(force) {
+  if (force || !QR.cmGrids) {
     try { QR.cmGrids = (await api("/api/cm/grids")).grids || []; }
-    catch (e) { QR.cmGrids = []; }
+    catch (e) { if (!QR.cmGrids) QR.cmGrids = []; }
   }
   return QR.cmGrids;
 }
 
 const QR_TRACK_SKINS = {};
+function normActiveTrackSkins(raw) {
+  if (Array.isArray(raw)) return raw.filter((x) => typeof x === "string" && x.trim());
+  if (typeof raw === "string" && raw.trim()) return [raw.trim()];
+  return [];
+}
 async function ensureTrackSkins(trackId, force) {
-  if (!trackId) return { skins: [], active: "" };
+  if (!trackId) return { skins: [], active: [] };
   if (!force && QR_TRACK_SKINS[trackId]) return QR_TRACK_SKINS[trackId];
   try {
     const r = await api(`/api/track/skins?id=${encodeURIComponent(trackId)}`);
-    QR_TRACK_SKINS[trackId] = { skins: r.skins || [], active: r.active || "" };
+    QR_TRACK_SKINS[trackId] = { skins: r.skins || [], active: normActiveTrackSkins(r.active) };
   } catch (_) {
-    QR_TRACK_SKINS[trackId] = { skins: [], active: "" };
+    QR_TRACK_SKINS[trackId] = { skins: [], active: [] };
   }
   return QR_TRACK_SKINS[trackId];
+}
+
+function trackSkinSummary(ts) {
+  const list = (ts && ts.skins) || [];
+  const act = normActiveTrackSkins(ts && ts.active);
+  if (!list.length) return { label: t("qr_track_skin_none"), count: 0, tip: t("qr_track_skin_tip"), empty: true };
+  if (!act.length) return { label: t("qr_track_skin_default"), count: 0, tip: t("qr_track_skin_tip"), empty: false };
+  const names = act.map((id) => {
+    const found = list.find((s) => s.id === id);
+    return found ? found.name : id;
+  });
+  return {
+    label: names.join(", "),
+    count: act.length,
+    tip: names.join("\n"),
+    empty: false,
+  };
+}
+
+let trackSkinSaving = false;
+function renderTrackSkinsPopContent(trackId) {
+  const pop = $("#qr-tskin-pop");
+  if (!pop || pop.classList.contains("hidden") || pop.dataset.trackId !== trackId) return;
+  const ts = QR_TRACK_SKINS[trackId] || { skins: [], active: [] };
+  const list = ts.skins || [];
+  const act = normActiveTrackSkins(ts.active);
+  const actSet = new Set(act);
+  pop.innerHTML = `
+    <div class="qr-tskin-head">
+      <span>${esc(act.length ? t("qr_track_skin_active_n", { n: act.length }) : t("qr_track_skin_default"))}</span>
+      ${act.length ? `<button type="button" class="qr-tskin-clr" id="qr-tskin-clr">${esc(t("qr_track_skin_clear"))}</button>` : ""}
+    </div>
+    <div class="qr-tskin-list">
+      ${list.map((s) => {
+        const on = actSet.has(s.id);
+        const thumb = s.has_preview
+          ? `<img class="qr-tskin-thumb" src="/img/track-skin?track=${encodeURIComponent(trackId)}&skin=${encodeURIComponent(s.id)}&t=${T}" loading="lazy" onerror="this.outerHTML='<span class=\\'qr-tskin-thumb ph\\'>—</span>'">`
+          : `<span class="qr-tskin-thumb ph">—</span>`;
+        return `<button type="button" class="qr-tskin-row ${on ? "on" : ""}" data-tskin-id="${esc(s.id)}" title="${esc(s.name)}">
+          <input type="checkbox" ${on ? "checked" : ""} tabindex="-1">
+          ${thumb}
+          <span class="qr-tskin-name">${esc(s.name)}</span>
+        </button>`;
+      }).join("")}
+    </div>
+  `;
+  const clr = pop.querySelector("#qr-tskin-clr");
+  if (clr) clr.onclick = (e) => { e.stopPropagation(); applyTrackSkinsSelection(trackId, []); };
+  pop.querySelectorAll("[data-tskin-id]").forEach((row) => {
+    row.onclick = (e) => {
+      e.stopPropagation();
+      const sid = row.dataset.tskinId;
+      const cur = normActiveTrackSkins(QR_TRACK_SKINS[trackId] && QR_TRACK_SKINS[trackId].active);
+      const next = cur.includes(sid) ? cur.filter((x) => x !== sid) : [...cur, sid];
+      applyTrackSkinsSelection(trackId, next);
+    };
+  });
+}
+
+function updateTrackSkinTriggerBtn(trackId) {
+  const btn = $("#qr-track-skin-btn");
+  if (!btn || QR.trackId !== trackId) return;
+  const info = trackSkinSummary(QR_TRACK_SKINS[trackId]);
+  btn.title = info.tip;
+  btn.disabled = info.empty;
+  btn.innerHTML = `<span class="lbl">${esc(info.label)}</span>${info.count > 1 ? `<span class="cnt">${info.count}</span>` : ""}<span class="arr">▾</span>`;
+}
+
+async function applyTrackSkinsSelection(trackId, nextList) {
+  if (trackSkinSaving || !trackId) return;
+  trackSkinSaving = true;
+  const prev = normActiveTrackSkins(QR_TRACK_SKINS[trackId] && QR_TRACK_SKINS[trackId].active);
+  if (QR_TRACK_SKINS[trackId]) QR_TRACK_SKINS[trackId].active = nextList.slice();
+  updateTrackSkinTriggerBtn(trackId);
+  renderTrackSkinsPopContent(trackId);
+  try {
+    const r = await post("/api/track/skin", { id: trackId, skins: nextList });
+    if (QR_TRACK_SKINS[trackId]) QR_TRACK_SKINS[trackId].active = normActiveTrackSkins(r.active);
+  } catch (e) {
+    if (QR_TRACK_SKINS[trackId]) QR_TRACK_SKINS[trackId].active = prev;
+    alert(e.message);
+  } finally {
+    trackSkinSaving = false;
+    updateTrackSkinTriggerBtn(trackId);
+    renderTrackSkinsPopContent(trackId);
+  }
+}
+
+function openTrackSkinsPop(btn, trackId) {
+  const pop = $("#qr-tskin-pop");
+  if (!pop || !btn || !trackId) return;
+  if (!pop.classList.contains("hidden") && pop.dataset.trackId === trackId) {
+    closeTrackSkinsPop();
+    return;
+  }
+  closeCtxMenu();
+  closeQrMorePop();
+  pop.dataset.trackId = trackId;
+  pop.classList.remove("hidden");
+  btn.classList.add("open");
+  renderTrackSkinsPopContent(trackId);
+  const br = btn.getBoundingClientRect();
+  const pr = pop.getBoundingClientRect();
+  const w = Math.max(br.width, Math.min(380, pr.width || 300));
+  pop.style.width = w + "px";
+  const left = Math.max(8, Math.min(br.left, window.innerWidth - w - 8));
+  const spaceBelow = window.innerHeight - br.bottom - 10;
+  const h = Math.min(360, pop.scrollHeight || 260);
+  const top = spaceBelow >= Math.min(h, 200) ? (br.bottom + 4) : Math.max(8, br.top - h - 4);
+  pop.style.left = left + "px";
+  pop.style.top = top + "px";
+  // Refresh from disk in background so any skin toggled in CM appears immediately
+  ensureTrackSkins(trackId, true).then(() => {
+    updateTrackSkinTriggerBtn(trackId);
+    renderTrackSkinsPopContent(trackId);
+  });
 }
 
 async function openQuickRace() {
@@ -9914,6 +10152,7 @@ async function openQuickRace() {
   render();
   try {
     await Promise.all([loadCars(), loadTracks(), loadCmGrids(), loadAssists()]);
+    checkCatalogSync(false);
     const validCars = (cat.cars || []).filter((c) => c.skins > 0);
     const validCarIds = new Set(validCars.map((c) => c.id));
     if (QR.workingEntries && QR.workingEntries.length) {
@@ -10170,14 +10409,9 @@ function quickRaceScreen() {
         </div>
         <div class="qr-media-foot">
           ${(() => {
-            const ts = track ? QR_TRACK_SKINS[track.id] : null;
-            const list = (ts && ts.skins) || [];
-            const active = (ts && ts.active) || "";
             if (!track) return `<span class="sub" style="flex:1">–</span>`;
-            if (!list.length) {
-              return `<select id="qr-track-skin" disabled title="${esc(t("qr_track_skin_tip"))}"><option value="">${esc(t("qr_track_skin_none"))}</option></select>`;
-            }
-            return `<select id="qr-track-skin" title="${esc(t("qr_track_skin_tip"))}"><option value="" ${!active ? "selected" : ""}>${esc(t("qr_track_skin_default"))}</option>${list.map((s) => `<option value="${esc(s.id)}" ${s.id === active ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select>`;
+            const info = trackSkinSummary(QR_TRACK_SKINS[track.id]);
+            return `<button type="button" class="qr-tskin-btn" id="qr-track-skin-btn" ${info.empty ? "disabled" : ""} title="${esc(info.tip)}"><span class="lbl">${esc(info.label)}</span>${info.count > 1 ? `<span class="cnt">${info.count}</span>` : ""}<span class="arr">▾</span></button>`;
           })()}
           <button type="button" class="qr-chg" id="qr-pick-track">${esc(t("qr_change_short"))}</button>
         </div>
@@ -10465,20 +10699,11 @@ function wireQuickRace() {
   };
   if (spPrev) spPrev.onclick = (e) => { e.stopPropagation(); stepQrSkin(-1); };
   if (spNext) spNext.onclick = (e) => { e.stopPropagation(); stepQrSkin(1); };
-  const trkSkin = $("#qr-track-skin");
-  if (trkSkin && !trkSkin.disabled) {
-    trkSkin.onchange = async () => {
-      const tid = QR.trackId;
-      const val = trkSkin.value;
-      trkSkin.disabled = true;
-      try {
-        const r = await post("/api/track/skin", { id: tid, skin: val });
-        if (QR_TRACK_SKINS[tid]) QR_TRACK_SKINS[tid].active = r.active || "";
-      } catch (e) {
-        alert(e.message);
-      } finally {
-        render();
-      }
+  const trkSkinBtn = $("#qr-track-skin-btn");
+  if (trkSkinBtn && !trkSkinBtn.disabled) {
+    trkSkinBtn.onclick = (e) => {
+      e.stopPropagation();
+      openTrackSkinsPop(trkSkinBtn, QR.trackId);
     };
   }
   if (QR.trackId && !QR_TRACK_SKINS[QR.trackId]) {
