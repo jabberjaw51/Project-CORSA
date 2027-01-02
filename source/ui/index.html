@@ -1081,6 +1081,10 @@ table.sg th .sg-flag { height: 22px; margin-top: 5px; }
 #gear{width:36px;height:36px;min-width:36px;padding:0;background:#3c3c3c;border:1px solid rgba(0,0,0,.35);border-radius:2px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 #gear:hover{background:#1d2024}
 .cd .tg .gap{visibility:hidden} /* keeps the grid spacing, draws nothing */
+.skip-logos{display:flex;gap:12px;flex-wrap:wrap}
+.skip-logos button{width:170px;height:84px;padding:8px;background:#0d0d0d;border:1px solid rgba(255,255,255,.3);color:#fff;font-weight:700;cursor:pointer}
+.skip-logos button:hover{border-color:var(--accent);box-shadow:0 0 12px rgba(255,45,106,.45)}
+.skip-logos img{width:100%;height:100%;object-fit:contain}
 </style>
 </head>
 <body>
@@ -1194,6 +1198,7 @@ const I18N = {
     legend_open_later: "Open up later",
     selected_label: "Selected",
     driver_name: "Driver name",
+    skip_kart: "Skip kart series",
     create_driver: "Create a driver",
     forename: "Forename",
     surname: "Surname",
@@ -1907,6 +1912,7 @@ const I18N = {
     legend_open_later: "Desbloqueiam depois",
     selected_label: "Selecionada",
     driver_name: "Nome do piloto",
+    skip_kart: "Pular o kart",
     create_driver: "Crie um piloto",
     forename: "Nome",
     surname: "Sobrenome",
@@ -3014,8 +3020,9 @@ function lastResult(c) {
 /* Only before the very first kart race: leave karting and start in a cup instead. */
 function skipKarting(c) {
   if (c.series.id !== "kart" || (c.history || []).length || c.calendar.some((e) => e.result)) return "";
-  return `<div class="card" style="margin:0 0 18px"><b>Skip kart series</b><div class="row" style="justify-content:flex-start;margin-top:10px">
-    <button class="btn ghost" data-skipkart="abarth_cup">Abarth Cup</button><button class="btn ghost" data-skipkart="gr86_cup">GR86 Cup</button></div></div>`;
+  const cups = (S.starts || []).filter((s) => !s.id.startsWith("kart"));
+  return `<div class="card" style="margin:0 0 18px"><h3>${esc(t("skip_kart"))}</h3><div class="skip-logos">${cups.map((s) => `<button data-skipkart="${esc(s.id)}" title="${esc(s.name)}" aria-label="${esc(s.name)}">
+    <img src="/logo/${encodeURIComponent(s.id)}?t=${T}&v=${logoVer}" alt="${esc(s.name)}" onerror="this.replaceWith(this.alt)"></button>`).join("")}</div></div>`;
 }
 document.addEventListener("click", async (e) => {
   const b = e.target.closest && e.target.closest("[data-skipkart]");
